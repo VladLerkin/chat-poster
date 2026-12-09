@@ -1,0 +1,23 @@
+# Gradle & IDE
+.gradle/
+build/
+**/build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+
+# Go binaries & local sessions
+messenger-core/bin/
+messenger-core/build/
+*.dylib
+*.dll
+*.so
+*.aar
+sessions/
+*.db
+*.db-shm
+*.db-wal
+*.session
+telegram_config.json
+max_session.json
