@@ -2,10 +2,10 @@
 
 > Personal cross-platform multi-messenger broadcaster (Telegram, WhatsApp, MAX) built with Kotlin Multiplatform, Compose Multiplatform, and a pure-Go protocol engine
 
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.1.20-blue.svg?logo=kotlin)](https://kotlinlang.org)
-[![Compose Multiplatform](https://img.shields.io/badge/Compose%20Multiplatform-1.7.3-brightgreen)](https://www.jetbrains.com/lp/compose-multiplatform/)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-blue.svg?logo=kotlin)](https://kotlinlang.org)
+[![Compose Multiplatform](https://img.shields.io/badge/Compose%20Multiplatform-1.12.2-brightgreen)](https://www.jetbrains.com/lp/compose-multiplatform/)
 [![Go](https://img.shields.io/badge/Go-1.26+-00ADD8.svg?logo=go)](https://go.dev)
-[![Gradle](https://img.shields.io/badge/Gradle-8.11.1-02303A.svg?logo=gradle)](https://gradle.org)
+[![Gradle](https://img.shields.io/badge/Gradle-9.8.1-02303A.svg?logo=gradle)](https://gradle.org)
 
 ## ✨ Features
 
@@ -35,7 +35,7 @@
 ## 🚀 Quick Start
 
 ### Prerequisites
-- **JDK 21** (Temurin / OpenJDK)
+- **JDK 25** (Temurin / OpenJDK)
 - **Go 1.26+** (`brew install go`)
 - **Android SDK** (only needed for Android builds)
 
@@ -46,7 +46,7 @@
 
 ### Build & Install on Android
 ```bash
-./gradlew :composeApp:installDebug
+./gradlew :androidApp:installDebug
 ```
 *(Gradle automatically cross-compiles the pure-Go `libmessenger_bridge.so` for `arm64-v8a` and `x86_64` — no Android NDK required.)*
 
@@ -84,12 +84,13 @@ chat-poster/
 
 | Component | Version |
 |-----------|---------|
-| Kotlin | 2.1.20 |
-| Compose Multiplatform | 1.7.3 |
-| SQLDelight | 2.1.0 |
-| Gradle | 8.11.1 |
-| Android Gradle Plugin | 8.7.3 |
-| JDK | 21 |
+| Kotlin | 2.4.21 |
+| Compose Multiplatform | 1.12.2 |
+| SQLDelight | 2.4.1 |
+| Gradle | 9.8.1 |
+| Android Gradle Plugin | 9.5.3 |
+| JDK | 25 |
+| Android Target SDK | 37 |
 | Go | 1.26+ |
 | `whatsmeow` (WhatsApp) | latest (Multi-Device) |
 | `gotd/td` (Telegram) | 0.179.0 |
@@ -98,11 +99,11 @@ chat-poster/
 ## 🐛 Troubleshooting
 
 <details>
-<summary><b>Gradle fails with JDK 25</b></summary>
+<summary><b>JDK Version Issues</b></summary>
 
-Point `JAVA_HOME` to JDK 21:
+Ensure you're using JDK 25:
 ```bash
-JAVA_HOME=/Users/<you>/.sdkman/candidates/java/21.0.9-tem ./gradlew :composeApp:run
+export JAVA_HOME=$(/usr/libexec/java_home -v 25)
 ```
 </details>
 

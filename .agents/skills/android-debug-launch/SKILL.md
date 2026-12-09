@@ -6,7 +6,7 @@ description: Build pure-Go Android bridges + debug APK and install/launch Chat P
 1. Verify a connected Android device or emulator via `adb devices`.
 2. Build and install the debug APK (Gradle automatically cross-compiles `libmessenger_bridge.so` for `arm64-v8a` and `x86_64`):
    ```bash
-   JAVA_HOME=/Users/vlad/.sdkman/candidates/java/21.0.9-tem ./gradlew :composeApp:installDebug
+   ./gradlew :androidApp:installDebug
    ```
 3. Launch the app on the device:
    ```bash

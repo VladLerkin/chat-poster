@@ -4,7 +4,13 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (December 2026)
 
-**v1.0.0** (2026-12-09) — Current release
+**v1.0.1** (2026-12-09) — Current release
+
+* **Major Toolchain Upgrade:** Upgraded to **Gradle 9.8.1**, **JDK 25**, **Kotlin 2.4.21**, **Compose Multiplatform 1.12.2**, **Android Gradle Plugin 9.5.3** (`compileSdk`/`targetSdk` 37), **SQLDelight 2.4.1**, `kotlinx-coroutines 1.11.0`, `kotlinx-serialization 1.13.0`, and `androidx-activity-compose 1.13.0`.
+* **AGP 9 Module Split:** Extracted thin `:androidApp` module while `:composeApp` uses `com.android.kotlin.multiplatform.library`; removed Gradle 9.6 and Compose 1.12 deprecation warnings (`PrimaryTabRow`, `tasks.register`).
+* **CI/CD:** Updated GitHub Actions (`ci.yml` and `release.yml`) to JDK 25 and `:androidApp` targets.
+
+**v1.0.0** (2026-12-09)
 
 * **Core Multi-Messenger Engine (Go, `CGO_ENABLED=0`):**
   * **WhatsApp (`whatsmeow`):** QR-code linked device login, chat & group import, silent phone verification (`IsOnWhatsApp`, zero invites), and single-upload media reuse (`UploadResponse`).
