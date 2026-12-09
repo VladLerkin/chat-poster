@@ -86,7 +86,7 @@ chat-poster/
 |-----------|---------|
 | Kotlin | 2.1.20 |
 | Compose Multiplatform | 1.7.3 |
-| SQLDelight | 2.0.2 |
+| SQLDelight | 2.1.0 |
 | Gradle | 8.11.1 |
 | Android Gradle Plugin | 8.7.3 |
 | JDK | 21 |

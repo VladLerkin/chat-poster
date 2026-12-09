@@ -3,10 +3,11 @@ module github.com/vlad/chat-poster/messenger-core
 go 1.26.0
 
 require (
+	github.com/coder/websocket v1.8.15
 	github.com/google/uuid v1.6.0
 	github.com/gotd/td v0.179.0
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
-	go.mau.fi/whatsmeow v0.0.0-20261208180039-2e604102efac
+	go.mau.fi/whatsmeow v0.0.0-20261209130540-c9d56b97bb4c
 	google.golang.org/protobuf v1.36.12
 	modernc.org/sqlite v1.64.0
 )
@@ -17,7 +18,6 @@ require (
 	github.com/beeper/argo-go v1.1.2 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
-	github.com/coder/websocket v1.8.15 // indirect
 	github.com/dlclark/regexp2 v1.12.0 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/elliotchance/orderedmap/v3 v3.1.0 // indirect

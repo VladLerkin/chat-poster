@@ -55,7 +55,7 @@ func (e *Engine) dispatch(req protocol.Request) protocol.Response {
 		tgState, tgUser := e.tg.Status()
 		mxState, mxQR, mxUser := e.mx.Status()
 		return okResp(protocol.StatusData{
-			EngineVersion: "0.3.1-stage3-qr",
+			EngineVersion: "1.0.0",
 			Platforms: map[protocol.Platform]string{
 				protocol.PlatformTelegram: tgState,
 				protocol.PlatformWhatsApp: waState,
