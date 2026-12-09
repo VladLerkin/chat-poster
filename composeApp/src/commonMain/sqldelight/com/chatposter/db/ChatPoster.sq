@@ -1,0 +1,133 @@
+CREATE TABLE preference_profiles (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    platforms_csv TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER
+);
+
+CREATE TABLE audience_groups (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    color_hex TEXT NOT NULL DEFAULT '#3B82F6',
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER
+);
+
+CREATE TABLE recipients (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    phone_e164 TEXT,
+    is_group INTEGER NOT NULL DEFAULT 0,
+    preference_profile_id TEXT REFERENCES preference_profiles(id),
+    notes TEXT NOT NULL DEFAULT '',
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER
+);
+
+CREATE TABLE recipient_channels (
+    id TEXT NOT NULL PRIMARY KEY,
+    recipient_id TEXT NOT NULL REFERENCES recipients(id) ON DELETE CASCADE,
+    platform TEXT NOT NULL,
+    external_chat_id TEXT NOT NULL DEFAULT '',
+    display_handle TEXT NOT NULL DEFAULT '',
+    is_available INTEGER NOT NULL DEFAULT 0,
+    is_enabled INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    UNIQUE(recipient_id, platform)
+);
+
+CREATE TABLE recipient_audience_groups (
+    recipient_id TEXT NOT NULL REFERENCES recipients(id) ON DELETE CASCADE,
+    group_id TEXT NOT NULL REFERENCES audience_groups(id) ON DELETE CASCADE,
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER,
+    PRIMARY KEY (recipient_id, group_id)
+);
+
+CREATE TABLE post_drafts (
+    id TEXT NOT NULL PRIMARY KEY,
+    body_markdown TEXT NOT NULL,
+    media_paths_json TEXT NOT NULL DEFAULT '[]',
+    selected_group_ids_json TEXT NOT NULL DEFAULT '[]',
+    updated_at INTEGER NOT NULL,
+    deleted_at INTEGER
+);
+
+CREATE TABLE send_logs (
+    id TEXT NOT NULL PRIMARY KEY,
+    batch_id TEXT NOT NULL,
+    recipient_id TEXT NOT NULL,
+    platform TEXT NOT NULL,
+    status TEXT NOT NULL,
+    error_message TEXT,
+    created_at INTEGER NOT NULL
+);
+
+-- Queries: Preference Profiles
+selectActivePreferenceProfiles:
+SELECT * FROM preference_profiles WHERE deleted_at IS NULL ORDER BY name ASC;
+
+upsertPreferenceProfile:
+INSERT OR REPLACE INTO preference_profiles(id, name, platforms_csv, updated_at, deleted_at)
+VALUES (?, ?, ?, ?, ?);
+
+-- Queries: Audience Groups
+selectActiveAudienceGroups:
+SELECT * FROM audience_groups WHERE deleted_at IS NULL ORDER BY name ASC;
+
+upsertAudienceGroup:
+INSERT OR REPLACE INTO audience_groups(id, name, color_hex, updated_at, deleted_at)
+VALUES (?, ?, ?, ?, ?);
+
+softDeleteAudienceGroup:
+UPDATE audience_groups SET deleted_at = ?, updated_at = ? WHERE id = ?;
+
+-- Queries: Recipients
+selectActiveRecipients:
+SELECT * FROM recipients WHERE deleted_at IS NULL ORDER BY name ASC;
+
+upsertRecipient:
+INSERT OR REPLACE INTO recipients(id, name, phone_e164, is_group, preference_profile_id, notes, updated_at, deleted_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+softDeleteRecipient:
+UPDATE recipients SET deleted_at = ?, updated_at = ? WHERE id = ?;
+
+-- Queries: Recipient Channels
+selectActiveChannels:
+SELECT * FROM recipient_channels WHERE deleted_at IS NULL;
+
+selectChannelsForRecipient:
+SELECT * FROM recipient_channels WHERE recipient_id = ? AND deleted_at IS NULL;
+
+upsertRecipientChannel:
+INSERT OR REPLACE INTO recipient_channels(id, recipient_id, platform, external_chat_id, display_handle, is_available, is_enabled, updated_at, deleted_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- Queries: Recipient <-> AudienceGroup links
+selectActiveRecipientGroupLinks:
+SELECT * FROM recipient_audience_groups WHERE deleted_at IS NULL;
+
+upsertRecipientGroupLink:
+INSERT OR REPLACE INTO recipient_audience_groups(recipient_id, group_id, updated_at, deleted_at)
+VALUES (?, ?, ?, ?);
+
+softDeleteRecipientGroupLink:
+UPDATE recipient_audience_groups SET deleted_at = ?, updated_at = ? WHERE recipient_id = ? AND group_id = ?;
+
+-- Queries: Drafts & Send Logs
+selectActiveDrafts:
+SELECT * FROM post_drafts WHERE deleted_at IS NULL ORDER BY updated_at DESC;
+
+upsertDraft:
+INSERT OR REPLACE INTO post_drafts(id, body_markdown, media_paths_json, selected_group_ids_json, updated_at, deleted_at)
+VALUES (?, ?, ?, ?, ?, ?);
+
+insertSendLog:
+INSERT INTO send_logs(id, batch_id, recipient_id, platform, status, error_message, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+selectRecentSendLogs:
+SELECT * FROM send_logs ORDER BY created_at DESC LIMIT ?;
