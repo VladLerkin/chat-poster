@@ -1,12 +1,19 @@
 # Release Notes
 
-## v1.0.0 (December 2026)
+This document tracks the release history of **Chat Poster**, highlighting new features, protocol updates, UI improvements, and CI/CD changes.
 
-- Initial release of **Chat Poster** for macOS, Linux, Windows, and Android.
-- Personal account connectors in Go (`messenger-core`):
-  - **WhatsApp** (`whatsmeow`) with QR login, chat import, silent phone verification, and single-upload media reuse.
-  - **Telegram** (`gotd/td` MTProto) with `api_id`/`api_hash` login, dialog import, HTML Markdown formatting, and media albums.
-  - **MAX (VK MAX)** (`wss://api.oneme.ru/websocket` binary MessagePack + LZ4) with QR login, chat import, `+7` filter rule, and media uploads.
-- 4-tab Compose Multiplatform UI: **Пост**, **Группы**, **Контакты**, **Подключения**.
-- Local SQLite storage (SQLDelight) with UUIDs & timestamps ready for Google Drive sync.
-- Android support with pure-Go static bridge, system Contacts import, and Photo/Video picker.
+## 1.0.x Versions (December 2026)
+
+**v1.0.0** (2026-12-09) — Current release
+
+* **Core Multi-Messenger Engine (Go, `CGO_ENABLED=0`):**
+  * **WhatsApp (`whatsmeow`):** QR-code linked device login, chat & group import, silent phone verification (`IsOnWhatsApp`, zero invites), and single-upload media reuse (`UploadResponse`).
+  * **Telegram (`gotd/td` MTProto):** Personal `api_id`/`api_hash` login with 2FA support, dialog & group import, HTML Markdown conversion, and multi-photo/video albums via `messages.uploadMedia` reuse.
+  * **MAX (VK MAX):** Native binary MessagePack (`ver=10`) + LZ4 + `ext type 1` int64 codec over `wss://api.oneme.ru/websocket`, QR-code login (`opcode 288/289/291`), chat sync (`opcode 19/32`), `+7`-filtered passive phone lookup with rate-limit protection, and single-upload media attachments.
+* **Compose Multiplatform UI (macOS, Linux, Windows, Android):**
+  * Clean 4-tab navigation: **Пост**, **Группы**, **Контакты**, **Подключения**.
+  * Custom audience groups, 1–2 channel preference profiles, live search across 500+ contacts, deduplicated delivery planning, confirmation dialog, and anti-ban paced send queue with retry-failed support.
+* **Android Support & CI/CD:**
+  * Pure-Go static ELF bridge packaged in `jniLibs` (`arm64-v8a` and `x86_64`) without Android NDK.
+  * System Contacts import (`ContactsContract`) and multi-photo/video picker.
+  * Unified GitHub Actions CI (`ci.yml`) and tagged GitHub Releases (`release.yml`) for Android APK, macOS DMG, Windows MSI, and Linux DEB.

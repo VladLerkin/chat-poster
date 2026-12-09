@@ -26,7 +26,7 @@ git add .
 git commit -m "Release v$CURRENT_VERSION"
 
 TAG_NAME="v$CURRENT_VERSION"
-RELEASE_NOTES=$(awk "/^## v$CURRENT_VERSION/{flag=1; next} /^## v/{flag=0} flag" RELEASE_NOTES.md | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+RELEASE_NOTES=$(awk "/^\*\*v$CURRENT_VERSION\*\*/ {flag=1; next} /^\*\*v/ {flag=0} flag" RELEASE_NOTES.md | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
 
 if [ -n "$RELEASE_NOTES" ]; then
     git tag -a "$TAG_NAME" -m "Release $TAG_NAME" -m "$RELEASE_NOTES"
