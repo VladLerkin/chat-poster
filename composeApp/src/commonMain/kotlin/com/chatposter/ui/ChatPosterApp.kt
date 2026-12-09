@@ -98,6 +98,8 @@ fun ChatPosterApp(
     repository: ChatPosterRepository,
     bridge: MessengerBridge,
     onPickMedia: () -> List<MediaAttachment> = { emptyList() },
+    onPickMediaAsync: (((List<MediaAttachment>) -> Unit) -> Unit)? = null,
+    onImportDeviceContacts: (((Result<Int>) -> Unit) -> Unit)? = null,
 ) {
     var activeTab by remember { mutableStateOf(AppTab.COMPOSER) }
     var preselectedGroupIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -174,6 +176,7 @@ fun ChatPosterApp(
                         bridge = bridge,
                         repository = repository,
                         onPickMedia = onPickMedia,
+                        onPickMediaAsync = onPickMediaAsync,
                     )
 
                     AppTab.GROUPS -> GroupsScreen(
@@ -217,6 +220,7 @@ fun ChatPosterApp(
                         bridge = bridge,
                         repository = repository,
                         onDataChanged = { reloadData() },
+                        onImportDeviceContacts = onImportDeviceContacts,
                         onSaveRecipient = { id, name, phone, isGroup, profileId, notes, groupIds, channels ->
                             repository.saveRecipient(
                                 id = id ?: ChatPosterRepository.newId(),
@@ -254,6 +258,7 @@ private fun ComposerScreen(
     bridge: MessengerBridge,
     repository: ChatPosterRepository,
     onPickMedia: () -> List<MediaAttachment>,
+    onPickMediaAsync: (((List<MediaAttachment>) -> Unit) -> Unit)?,
 ) {
     val scope = rememberCoroutineScope()
     var postText by remember { mutableStateOf("") }
@@ -374,9 +379,17 @@ private fun ComposerScreen(
             OutlinedButton(
                 enabled = !isSending,
                 onClick = {
-                    val picked = onPickMedia()
-                    if (picked.isNotEmpty()) {
-                        attachments = (attachments + picked).distinctBy { it.localPath }
+                    if (onPickMediaAsync != null) {
+                        onPickMediaAsync { picked ->
+                            if (picked.isNotEmpty()) {
+                                attachments = (attachments + picked).distinctBy { it.localPath }
+                            }
+                        }
+                    } else {
+                        val picked = onPickMedia()
+                        if (picked.isNotEmpty()) {
+                            attachments = (attachments + picked).distinctBy { it.localPath }
+                        }
                     }
                 },
             ) {
@@ -824,6 +837,7 @@ private fun ContactsDirectoryScreen(
     bridge: MessengerBridge,
     repository: ChatPosterRepository,
     onDataChanged: () -> Unit,
+    onImportDeviceContacts: (((Result<Int>) -> Unit) -> Unit)?,
     onSaveRecipient: (
         id: String?,
         name: String,
@@ -877,6 +891,24 @@ private fun ContactsDirectoryScreen(
                 Icon(Icons.Default.Add, contentDescription = null)
                 Spacer(Modifier.width(4.dp))
                 Text("Контакт")
+            }
+
+            if (onImportDeviceContacts != null) {
+                OutlinedButton(onClick = {
+                    syncNotice = "Импортирую контакты из телефонной книги..."
+                    onImportDeviceContacts { res ->
+                        res.onSuccess { count ->
+                            onDataChanged()
+                            syncNotice = "Телефонная книга: добавлено $count новых контактов"
+                        }.onFailure {
+                            syncNotice = "Телефонная книга: ${it.message}"
+                        }
+                    }
+                }) {
+                    Icon(Icons.Default.Contacts, contentDescription = null)
+                    Spacer(Modifier.width(4.dp))
+                    Text("Из телефона")
+                }
             }
 
             OutlinedButton(onClick = {

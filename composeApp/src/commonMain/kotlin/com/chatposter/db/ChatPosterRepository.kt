@@ -308,6 +308,36 @@ class ChatPosterRepository(
         return count
     }
 
+    fun importPhoneBookEntries(entries: List<Pair<String, String>>): Int {
+        if (entries.isEmpty()) return 0
+        val now = nowMillis()
+        val existingByPhone = getRecipients()
+            .filter { !it.phoneE164.isNullOrBlank() }
+            .associateBy { normalizePhone(it.phoneE164!!) }
+
+        var added = 0
+        queries.transaction {
+            val seen = mutableSetOf<String>()
+            for ((name, rawPhone) in entries) {
+                val phone = normalizePhone(rawPhone)
+                if (!seen.add(phone)) continue
+                if (phone in existingByPhone) continue
+                queries.upsertRecipient(
+                    id = newId(),
+                    name = name.trim(),
+                    phone_e164 = phone,
+                    is_group = 0L,
+                    preference_profile_id = null,
+                    notes = "",
+                    updated_at = now,
+                    deleted_at = null,
+                )
+                added++
+            }
+        }
+        return added
+    }
+
     fun applyPhoneCheckResults(platform: MessengerPlatform, results: List<PhoneCheckResult>): Int {
         if (results.isEmpty()) return 0
         val now = nowMillis()

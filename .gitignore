@@ -21,3 +21,5 @@ sessions/
 *.session
 telegram_config.json
 max_session.json
+*.keystore
+*.jks

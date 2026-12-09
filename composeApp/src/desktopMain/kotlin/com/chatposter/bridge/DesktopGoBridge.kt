@@ -94,13 +94,15 @@ class DesktopGoBridge(
     private var reader: BufferedReader? = null
 
     private fun findBridgeBinary(): File? {
+        val isWin = System.getProperty("os.name").lowercase().contains("win")
+        val binName = if (isWin) "desktop-bridge.exe" else "desktop-bridge"
         val candidates = buildList {
             System.getProperty("compose.application.resources.dir")?.let { dir ->
-                add(File(dir, "desktop-bridge"))
+                add(File(dir, binName))
             }
-            add(File("composeApp/build/go-bridge/desktop-bridge"))
-            add(File("build/go-bridge/desktop-bridge"))
-            add(File("messenger-core/bin/desktop-bridge"))
+            add(File("composeApp/build/go-bridge/$binName"))
+            add(File("build/go-bridge/$binName"))
+            add(File("messenger-core/bin/$binName"))
         }
         return candidates.firstOrNull { it.exists() && it.canExecute() }
     }

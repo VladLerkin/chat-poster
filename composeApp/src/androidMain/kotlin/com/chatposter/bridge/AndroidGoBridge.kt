@@ -1,41 +1,202 @@
 package com.chatposter.bridge
 
+import android.content.Context
 import com.chatposter.domain.MessengerPlatform
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.encodeToJsonElement
+import java.io.BufferedReader
+import java.io.BufferedWriter
+import java.io.File
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.util.concurrent.atomic.AtomicInteger
+
+@Serializable
+private data class AndroidBridgeRequest(
+    val id: String,
+    val method: String,
+    val payload: JsonElement? = null,
+)
+
+@Serializable
+private data class AndroidBridgeResponse(
+    val id: String = "",
+    val ok: Boolean = false,
+    val data: JsonElement? = null,
+    val error: String? = null,
+)
+
+@Serializable
+private data class AndroidPlatformPayload(val platform: MessengerPlatform)
+
+@Serializable
+private data class AndroidTgLoginPayload(
+    @SerialName("api_id") val apiId: Int,
+    @SerialName("api_hash") val apiHash: String,
+    val phone: String,
+)
+
+@Serializable
+private data class AndroidTgCodePayload(val code: String, val password: String = "")
+
+@Serializable
+private data class AndroidMaxLoginPayload(val phone: String)
+
+@Serializable
+private data class AndroidMaxCodePayload(val code: String)
+
+@Serializable
+private data class AndroidCheckPhonesPayload(val platform: MessengerPlatform, val phones: List<String>)
+
+@Serializable
+private data class AndroidUploadMediaPayload(
+    val platform: MessengerPlatform,
+    @SerialName("file_paths") val filePaths: List<String>,
+)
+
+@Serializable
+private data class AndroidSendPostPayload(
+    val platform: MessengerPlatform,
+    @SerialName("chat_id") val chatId: String,
+    @SerialName("formatted_text") val formattedText: String,
+    val media: List<UploadedMedia> = emptyList(),
+)
+
+@Serializable
+private data class AndroidQrResponse(
+    @SerialName("qr_png_base64") val qrPngBase64: String = "",
+)
 
 /**
- * Placeholder bridge for Android until Stage 4 (gomobile .aar integration).
+ * Runs the pure-Go messenger engine packaged as `libmessenger_bridge.so` in Android's
+ * nativeLibraryDir (extracted with execute permissions on Android 10-16+) and communicates
+ * over stdin/stdout JSON lines — identical to DesktopGoBridge.
  */
-class AndroidGoBridge : MessengerBridge {
-    override suspend fun getStatus(): Result<EngineStatus> = Result.success(
-        EngineStatus(
-            engineVersion = "0.2.0-android-stub",
-            platforms = mapOf(
-                MessengerPlatform.TELEGRAM to "DISCONNECTED",
-                MessengerPlatform.WHATSAPP to "DISCONNECTED",
-                MessengerPlatform.MAX to "DISCONNECTED",
-            ),
-        )
-    )
+class AndroidGoBridge(
+    private val context: Context,
+) : MessengerBridge {
 
-    override suspend fun startWhatsAppLogin(): Result<String> = notReady()
-    override suspend fun startTelegramLogin(apiId: Int, apiHash: String, phone: String): Result<Unit> = notReady()
-    override suspend fun submitTelegramCode(code: String, password: String): Result<Unit> = notReady()
-    override suspend fun startMaxQrLogin(): Result<String> = notReady()
-    override suspend fun startMaxLogin(phone: String): Result<Unit> = notReady()
-    override suspend fun submitMaxCode(code: String): Result<Unit> = notReady()
-    override suspend fun logout(platform: MessengerPlatform): Result<Unit> = notReady()
-    override suspend fun getChats(platform: MessengerPlatform): Result<List<RemoteChat>> = notReady()
-    override suspend fun checkPhones(platform: MessengerPlatform, phones: List<String>): Result<List<PhoneCheckResult>> = notReady()
-    override suspend fun uploadMedia(platform: MessengerPlatform, filePaths: List<String>): Result<List<UploadedMedia>> = notReady()
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+    private val mutex = Mutex()
+    private val nextId = AtomicInteger(1)
+
+    private var process: Process? = null
+    private var writer: BufferedWriter? = null
+    private var reader: BufferedReader? = null
+
+    private fun ensureStarted(): Result<Unit> {
+        if (process?.isAlive == true) return Result.success(Unit)
+
+        val binary = File(context.applicationInfo.nativeLibraryDir, "libmessenger_bridge.so")
+        if (!binary.exists()) {
+            return Result.failure(
+                IllegalStateException("Go-движок libmessenger_bridge.so не найден в ${binary.parent}")
+            )
+        }
+
+        val sessionsDir = File(context.filesDir, "sessions").apply { mkdirs() }
+        return runCatching {
+            val proc = ProcessBuilder(
+                binary.absolutePath,
+                "-data-dir",
+                sessionsDir.absolutePath,
+            )
+                .redirectErrorStream(false)
+                .start()
+
+            process = proc
+            writer = BufferedWriter(OutputStreamWriter(proc.outputStream, Charsets.UTF_8))
+            reader = BufferedReader(InputStreamReader(proc.inputStream, Charsets.UTF_8))
+        }
+    }
+
+    private suspend inline fun <reified T> call(method: String, payload: JsonElement? = null): Result<T> =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                ensureStarted().onFailure { return@withContext Result.failure(it) }
+
+                runCatching {
+                    val req = AndroidBridgeRequest(
+                        id = nextId.getAndIncrement().toString(),
+                        method = method,
+                        payload = payload,
+                    )
+                    val w = requireNotNull(writer)
+                    val r = requireNotNull(reader)
+
+                    w.write(json.encodeToString(AndroidBridgeRequest.serializer(), req))
+                    w.newLine()
+                    w.flush()
+
+                    val line = r.readLine()
+                        ?: error("Go-движок закрыл соединение")
+                    val resp = json.decodeFromString(AndroidBridgeResponse.serializer(), line)
+                    if (!resp.ok || resp.data == null) {
+                        error(resp.error ?: "Неизвестная ошибка Go-движка")
+                    }
+                    json.decodeFromJsonElement<T>(resp.data)
+                }
+            }
+        }
+
+    override suspend fun getStatus(): Result<EngineStatus> = call("status")
+
+    override suspend fun startWhatsAppLogin(): Result<String> =
+        call<AndroidQrResponse>("wa_start_login").map { it.qrPngBase64 }
+
+    override suspend fun startTelegramLogin(apiId: Int, apiHash: String, phone: String): Result<Unit> =
+        call<JsonElement>("tg_start_login", json.encodeToJsonElement(AndroidTgLoginPayload(apiId, apiHash, phone))).map { }
+
+    override suspend fun submitTelegramCode(code: String, password: String): Result<Unit> =
+        call<JsonElement>("tg_submit_code", json.encodeToJsonElement(AndroidTgCodePayload(code, password))).map { }
+
+    override suspend fun startMaxQrLogin(): Result<String> =
+        call<AndroidQrResponse>("max_start_qr").map { it.qrPngBase64 }
+
+    override suspend fun startMaxLogin(phone: String): Result<Unit> =
+        call<JsonElement>("max_start_login", json.encodeToJsonElement(AndroidMaxLoginPayload(phone))).map { }
+
+    override suspend fun submitMaxCode(code: String): Result<Unit> =
+        call<JsonElement>("max_submit_code", json.encodeToJsonElement(AndroidMaxCodePayload(code))).map { }
+
+    override suspend fun logout(platform: MessengerPlatform): Result<Unit> =
+        call<JsonElement>("logout", json.encodeToJsonElement(AndroidPlatformPayload(platform))).map { }
+
+    override suspend fun getChats(platform: MessengerPlatform): Result<List<RemoteChat>> =
+        call("get_chats", json.encodeToJsonElement(AndroidPlatformPayload(platform)))
+
+    override suspend fun checkPhones(platform: MessengerPlatform, phones: List<String>): Result<List<PhoneCheckResult>> =
+        call("check_phones", json.encodeToJsonElement(AndroidCheckPhonesPayload(platform, phones)))
+
+    override suspend fun uploadMedia(platform: MessengerPlatform, filePaths: List<String>): Result<List<UploadedMedia>> =
+        call("upload_media", json.encodeToJsonElement(AndroidUploadMediaPayload(platform, filePaths)))
+
     override suspend fun sendPost(
         platform: MessengerPlatform,
         chatId: String,
         formattedText: String,
         media: List<UploadedMedia>,
-    ): Result<Unit> = notReady()
+    ): Result<Unit> =
+        call<JsonElement>(
+            "send_post",
+            json.encodeToJsonElement(AndroidSendPostPayload(platform, chatId, formattedText, media)),
+        ).map { }
 
-    private fun <T> notReady(): Result<T> =
-        Result.failure(UnsupportedOperationException("Android gomobile .aar будет подключён на Этапе 4"))
-
-    override fun shutdown() = Unit
+    override fun shutdown() {
+        runCatching { writer?.close() }
+        runCatching { reader?.close() }
+        process?.destroy()
+        process = null
+    }
 }
