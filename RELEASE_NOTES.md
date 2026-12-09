@@ -4,7 +4,12 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (December 2026)
 
-**v1.0.2** (2026-12-09) — Current release
+**v1.0.3** (2026-12-10) — Current release
+
+* **Android TLS CA Certificates Fix:** Export Android's trusted `AndroidCAStore` (system + user CA certificates) to a PEM bundle passed via `SSL_CERT_FILE` (with `/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts` fallback in `SSL_CERT_DIR`) when launching the pure-Go `libmessenger_bridge.so` process, fixing `x509: certificate signed by unknown authority` errors when connecting WhatsApp and MAX on Android.
+* **Google Drive Sync Runtime Fix:** Migrated `ChatPosterRepository.nowMillis()` from `kotlinx.datetime.Clock` to Kotlin stdlib `kotlin.time.Clock` and removed the unused `kotlinx-datetime` dependency, fixing `NoClassDefFoundError: kotlinx/datetime/Clock$System` during database sync.
+
+**v1.0.2** (2026-12-09)
 
 * **Google Drive / JSON Sync (Stage 5):** Added local-first database sync via `sync_data.json` with deterministic Last-Write-Wins merge (`UUID` + `updated_at` + `deleted_at` tombstones), auto-detecting Google Drive for Desktop on macOS and using Android SAF (`OpenDocument`/`CreateDocument`) on Android. Messenger sessions remain strictly local per device.
 * **Media Thumbnails & Click-to-Preview:** Added 104×104 dp photo and video frame thumbnails in the Post Composer on both Desktop (Skia + `qlmanage`/`ffmpeg`) and Android (`BitmapFactory` + `MediaMetadataRetriever`), with full-size photo preview dialog, in-app `VideoView` playback on Android, and native OS video player launch on Desktop.

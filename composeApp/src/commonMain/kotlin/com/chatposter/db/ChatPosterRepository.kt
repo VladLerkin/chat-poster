@@ -13,7 +13,7 @@ import com.chatposter.sync.SyncRecipient
 import com.chatposter.sync.SyncRecipientChannel
 import com.chatposter.sync.SyncRecipientGroupLink
 import com.chatposter.sync.SyncSnapshot
-import kotlinx.datetime.Clock
+import kotlin.time.Clock
 import kotlin.random.Random
 
 class ChatPosterRepository(

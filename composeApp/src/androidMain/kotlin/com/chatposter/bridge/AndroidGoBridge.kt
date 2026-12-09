@@ -1,6 +1,7 @@
 package com.chatposter.bridge
 
 import android.content.Context
+import android.util.Base64
 import com.chatposter.domain.MessengerPlatform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -17,6 +18,8 @@ import java.io.BufferedWriter
 import java.io.File
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
+import java.security.KeyStore
+import java.security.cert.X509Certificate
 import java.util.concurrent.atomic.AtomicInteger
 
 @Serializable
@@ -115,19 +118,55 @@ class AndroidGoBridge(
 
         val sessionsDir = File(context.filesDir, "sessions").apply { mkdirs() }
         return runCatching {
-            val proc = ProcessBuilder(
+            val pb = ProcessBuilder(
                 binary.absolutePath,
                 "-data-dir",
                 sessionsDir.absolutePath,
-            )
-                .redirectErrorStream(false)
-                .start()
+            ).redirectErrorStream(false)
+
+            // Pure-Go binary is built with GOOS=linux (CGO_ENABLED=0), which looks only in
+            // standard Linux CA paths that do not exist on Android. Export Android's trusted
+            // CA store (system + user certs across all API levels) into a PEM bundle for Go's
+            // crypto/x509, with Android's system CA directories as a fallback.
+            exportAndroidCaBundle()?.let { caBundle ->
+                pb.environment()["SSL_CERT_FILE"] = caBundle.absolutePath
+            }
+            pb.environment()["SSL_CERT_DIR"] =
+                "/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts"
+
+            val proc = pb.start()
 
             process = proc
             writer = BufferedWriter(OutputStreamWriter(proc.outputStream, Charsets.UTF_8))
             reader = BufferedReader(InputStreamReader(proc.inputStream, Charsets.UTF_8))
         }
     }
+
+    private fun exportAndroidCaBundle(): File? = runCatching {
+        val caFile = File(context.cacheDir, "android_ca_bundle.pem")
+        val keyStore = KeyStore.getInstance("AndroidCAStore").apply { load(null) }
+        val sb = StringBuilder()
+        val aliases = keyStore.aliases()
+        while (aliases.hasMoreElements()) {
+            val alias = aliases.nextElement()
+            val cert = keyStore.getCertificate(alias) as? X509Certificate ?: continue
+            val encoded = Base64.encodeToString(cert.encoded, Base64.NO_WRAP)
+            sb.append("-----BEGIN CERTIFICATE-----\n")
+            var i = 0
+            while (i < encoded.length) {
+                val end = minOf(i + 64, encoded.length)
+                sb.append(encoded, i, end).append('\n')
+                i = end
+            }
+            sb.append("-----END CERTIFICATE-----\n")
+        }
+        if (sb.isNotEmpty()) {
+            caFile.writeText(sb.toString(), Charsets.UTF_8)
+            caFile
+        } else {
+            null
+        }
+    }.getOrNull()
 
     private suspend inline fun <reified T> call(method: String, payload: JsonElement? = null): Result<T> =
         withContext(Dispatchers.IO) {
