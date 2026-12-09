@@ -1659,7 +1659,6 @@ private fun ConnectionsScreen(
     onDataSynced: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val uriHandler = LocalUriHandler.current
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
     var status by remember { mutableStateOf<EngineStatus?>(null) }
@@ -1808,7 +1807,7 @@ private fun ConnectionsScreen(
                                         .onSuccess { code ->
                                             waFeedback = "Введите этот код в WhatsApp → Связанные устройства → Связать по номеру телефона"
                                             if (code.isNotBlank()) {
-                                                clipboard.setText(AnnotatedString(code))
+                                                clipboard.setText(AnnotatedString(code.replace("-", "")))
                                             }
                                             refresh()
                                         }
@@ -1856,7 +1855,7 @@ private fun ConnectionsScreen(
                                     fontWeight = FontWeight.Bold,
                                 )
                                 OutlinedButton(onClick = {
-                                    clipboard.setText(AnnotatedString(waPairCode))
+                                    clipboard.setText(AnnotatedString(waPairCode.replace("-", "")))
                                     waFeedback = "Код $waPairCode скопирован в буфер обмена"
                                 }) {
                                     Text("Копировать")
@@ -2000,11 +1999,10 @@ private fun ConnectionsScreen(
             }
         }
 
-        // --- MAX Card (WebSocket web.max.ru — QR auth + Deep Link) ---
+        // --- MAX Card (WebSocket web.max.ru — SMS & QR auth) ---
         val maxState = status?.platforms?.get(MessengerPlatform.MAX) ?: "DISCONNECTED"
         val maxUser = status?.maxUser.orEmpty()
         val maxQrBase64 = status?.maxQrPngBase64.orEmpty()
-        val maxQrLink = status?.maxQrLink.orEmpty()
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -2031,49 +2029,93 @@ private fun ConnectionsScreen(
                     }
                 } else {
                     Text(
-                        "Войдите по QR-коду (как в web.max.ru): откройте MAX на телефоне → Настройки → Устройства → Привязать устройство.",
+                        "На телефоне войдите по номеру телефона и SMS-коду, а на компьютере можно отсканировать QR-код.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Button(
-                        enabled = !maxBusy,
-                        onClick = {
-                            scope.launch {
-                                maxBusy = true
-                                maxFeedback = "Запрашиваю QR-код MAX..."
-                                errorText = null
-                                bridge.startMaxQrLogin()
-                                    .onSuccess {
-                                        maxFeedback = "Отсканируйте QR-код в приложении MAX на телефоне"
-                                        refresh()
-                                    }
-                                    .onFailure {
-                                        maxFeedback = "Ошибка MAX: ${it.message}"
-                                    }
-                                maxBusy = false
-                            }
-                        },
+                    OutlinedTextField(
+                        value = maxPhone,
+                        onValueChange = { maxPhone = it },
+                        label = { Text("Номер телефона MAX (+7...)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(if (maxBusy) "Запрашиваю..." else "Подключить MAX по QR-коду")
+                        Button(
+                            enabled = !maxBusy && maxPhone.isNotBlank(),
+                            onClick = {
+                                scope.launch {
+                                    maxBusy = true
+                                    maxFeedback = "Отправляю SMS-код MAX..."
+                                    errorText = null
+                                    bridge.startMaxLogin(maxPhone)
+                                        .onSuccess {
+                                            maxFeedback = "SMS-код отправлен. Введите его ниже."
+                                            refresh()
+                                        }
+                                        .onFailure {
+                                            maxFeedback = "Ошибка MAX: ${it.message}"
+                                        }
+                                    maxBusy = false
+                                }
+                            },
+                        ) {
+                            Text(if (maxBusy) "Отправляю..." else "Получить SMS-код")
+                        }
+                        OutlinedButton(
+                            enabled = !maxBusy,
+                            onClick = {
+                                scope.launch {
+                                    maxBusy = true
+                                    maxFeedback = "Запрашиваю QR-код MAX..."
+                                    errorText = null
+                                    bridge.startMaxQrLogin()
+                                        .onSuccess {
+                                            maxFeedback = "Отсканируйте QR-код в приложении MAX на другом устройстве"
+                                            refresh()
+                                        }
+                                        .onFailure {
+                                            maxFeedback = "Ошибка MAX: ${it.message}"
+                                        }
+                                    maxBusy = false
+                                }
+                            },
+                        ) {
+                            Text("Войти по QR-коду")
+                        }
                     }
 
-                    if (maxQrLink.isNotBlank() && maxState == "WAITING_QR") {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                    if (maxState == "WAITING_CODE") {
+                        OutlinedTextField(
+                            value = maxCode,
+                            onValueChange = { maxCode = it },
+                            label = { Text("Код из SMS") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Button(
+                            enabled = !maxBusy && maxCode.isNotBlank(),
+                            onClick = {
+                                scope.launch {
+                                    maxBusy = true
+                                    maxFeedback = "Проверяю код MAX..."
+                                    bridge.submitMaxCode(maxCode)
+                                        .onSuccess {
+                                            maxCode = ""
+                                            maxFeedback = "MAX подключён!"
+                                            refresh()
+                                        }
+                                        .onFailure {
+                                            maxFeedback = "Ошибка MAX: ${it.message}"
+                                        }
+                                    maxBusy = false
+                                }
+                            },
                         ) {
-                            Button(onClick = {
-                                runCatching { uriHandler.openUri(maxQrLink) }
-                                    .onFailure { maxFeedback = "Не удалось открыть ссылку: ${it.message}" }
-                            }) {
-                                Text("Открыть в приложении MAX (без камеры)")
-                            }
-                            OutlinedButton(onClick = {
-                                clipboard.setText(AnnotatedString(maxQrLink))
-                                maxFeedback = "Ссылка авторизации MAX скопирована"
-                            }) {
-                                Text("Копировать ссылку")
-                            }
+                            Text(if (maxBusy) "Проверяю..." else "Подтвердить код MAX")
                         }
                     }
 

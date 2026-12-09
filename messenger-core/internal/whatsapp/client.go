@@ -171,39 +171,44 @@ func (c *Connector) PairByPhone(ctx context.Context, phone string) (string, erro
 		return "", nil
 	}
 
-	if !cli.IsConnected() {
-		qrChan, err := cli.GetQRChannel(context.Background())
-		if err != nil {
-			return "", fmt.Errorf("get qr channel: %w", err)
-		}
-		if err := cli.Connect(); err != nil {
-			return "", fmt.Errorf("connect whatsapp: %w", err)
-		}
-		// Wait briefly for the first QR event so the login websocket is fully ready
-		select {
-		case <-qrChan:
-		case <-time.After(3 * time.Second):
-		case <-ctx.Done():
-			return "", ctx.Err()
-		}
-		// Drain remaining QR events in background
-		go func() {
-			for evt := range qrChan {
-				if evt.Event == "success" {
-					c.mu.Lock()
-					c.status = "CONNECTED"
-					c.pairingCode = ""
-					c.qrPngBase64 = ""
-					if cli.Store.ID != nil {
-						c.userLabel = "+" + cli.Store.ID.User
-					}
-					c.mu.Unlock()
-				}
-			}
-		}()
+	// Always start a fresh unauthenticated login websocket so the 160-second pairing
+	// window is full and not reusing a stale/expiring QR session.
+	if cli.IsConnected() {
+		cli.Disconnect()
 	}
 
-	code, err := cli.PairPhone(ctx, cleanPhone, true, whatsmeow.PairClientChrome, "Chrome (Android)")
+	qrChan, err := cli.GetQRChannel(context.Background())
+	if err != nil {
+		return "", fmt.Errorf("get qr channel: %w", err)
+	}
+	if err := cli.Connect(); err != nil {
+		return "", fmt.Errorf("connect whatsapp: %w", err)
+	}
+	// Wait for the first QR event so the login websocket is fully established
+	select {
+	case <-qrChan:
+	case <-time.After(5 * time.Second):
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	// Drain remaining QR events in background so the channel never blocks
+	go func() {
+		for evt := range qrChan {
+			if evt.Event == "success" {
+				c.mu.Lock()
+				c.status = "CONNECTED"
+				c.pairingCode = ""
+				c.qrPngBase64 = ""
+				if cli.Store.ID != nil {
+					c.userLabel = "+" + cli.Store.ID.User
+				}
+				c.mu.Unlock()
+			}
+		}
+	}()
+
+	// WhatsApp strictly validates `Browser (OS)` and rejects mobile OS names like Android.
+	code, err := cli.PairPhone(ctx, cleanPhone, true, whatsmeow.PairClientChrome, "Chrome (Linux)")
 	if err != nil {
 		return "", fmt.Errorf("WhatsApp PairPhone: %w", err)
 	}

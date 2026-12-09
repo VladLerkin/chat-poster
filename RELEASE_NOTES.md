@@ -4,7 +4,12 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (December 2026)
 
-**v1.0.3** (2026-12-10) — Current release
+**v1.0.4** (2026-12-10) — Current release
+
+* **WhatsApp Pairing Code Fix:** Changed `PairPhone` client display name from `"Chrome (Android)"` to `"Chrome (Linux)"` (required by WhatsApp's linked-device validation), force-reset stale unauthenticated WebSockets before requesting a fresh pairing code, and copy the 8-character code without hyphens for clean clipboard pasting.
+* **MAX Phone + SMS Login UI:** Added phone number + SMS code login fields (`Получить SMS-код` / `Подтвердить код MAX`) directly in the MAX card so Android users can log in without a second device or camera, alongside the QR code option for desktop.
+
+**v1.0.3** (2026-12-10)
 
 * **Android TLS CA Certificates Fix:** Export Android's trusted `AndroidCAStore` (system + user CA certificates) to a PEM bundle passed via `SSL_CERT_FILE` (with `/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts` fallback in `SSL_CERT_DIR`) when launching the pure-Go `libmessenger_bridge.so` process, fixing `x509: certificate signed by unknown authority` errors when connecting WhatsApp and MAX on Android.
 * **Google Drive Sync Runtime Fix:** Migrated `ChatPosterRepository.nowMillis()` from `kotlinx.datetime.Clock` to Kotlin stdlib `kotlin.time.Clock` and removed the unused `kotlinx-datetime` dependency, fixing `NoClassDefFoundError: kotlinx/datetime/Clock$System` during database sync.
