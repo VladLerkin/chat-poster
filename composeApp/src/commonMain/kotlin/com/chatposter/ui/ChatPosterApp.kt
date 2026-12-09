@@ -1,6 +1,8 @@
 package com.chatposter.ui
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +19,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -29,10 +33,12 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Hub
-import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -66,9 +72,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.chatposter.bridge.EngineStatus
 import com.chatposter.bridge.MessengerBridge
 import com.chatposter.db.ChatPosterRepository
@@ -82,6 +98,8 @@ import com.chatposter.domain.Recipient
 import com.chatposter.domain.SendBatchProgress
 import com.chatposter.domain.SendItemStatus
 import com.chatposter.domain.SendQueueRunner
+import com.chatposter.sync.SyncCoordinator
+import com.chatposter.sync.SyncFileStorage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -97,6 +115,7 @@ private enum class AppTab(val label: String) {
 fun ChatPosterApp(
     repository: ChatPosterRepository,
     bridge: MessengerBridge,
+    syncStorage: SyncFileStorage? = null,
     onPickMedia: () -> List<MediaAttachment> = { emptyList() },
     onPickMediaAsync: (((List<MediaAttachment>) -> Unit) -> Unit)? = null,
     onImportDeviceContacts: (((Result<Int>) -> Unit) -> Unit)? = null,
@@ -240,7 +259,12 @@ fun ChatPosterApp(
                         },
                     )
 
-                    AppTab.CONNECTIONS -> ConnectionsScreen(bridge = bridge)
+                    AppTab.CONNECTIONS -> ConnectionsScreen(
+                        bridge = bridge,
+                        repository = repository,
+                        syncStorage = syncStorage,
+                        onDataSynced = { reloadData() },
+                    )
                 }
             }
         }
@@ -266,6 +290,7 @@ private fun ComposerScreen(
     var previewPlatformIndex by remember { mutableStateOf(0) }
     var sendProgress by remember { mutableStateOf<SendBatchProgress?>(null) }
     var showConfirmSendDialog by remember { mutableStateOf(false) }
+    var previewAttachment by remember { mutableStateOf<MediaAttachment?>(null) }
 
     val profilesById = remember(profiles) { profiles.associateBy { it.id } }
     val deliveryPlan = remember(selectedGroupIds, recipients, profilesById) {
@@ -407,18 +432,25 @@ private fun ComposerScreen(
 
         if (attachments.isNotEmpty()) {
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 for (att in attachments) {
-                    AssistChip(
+                    MediaThumbnailTile(
+                        attachment = att,
+                        enabled = !isSending,
                         onClick = {
-                            if (!isSending) {
-                                attachments = attachments.filterNot { it.localPath == att.localPath }
+                            if (att.isVideo) {
+                                if (!openVideoExternally(att.localPath)) {
+                                    previewAttachment = att
+                                }
+                            } else {
+                                previewAttachment = att
                             }
                         },
-                        label = { Text("${if (att.isVideo) "🎬" else "🖼"} ${att.fileName}") },
-                        trailingIcon = { Icon(Icons.Default.Close, contentDescription = "Убрать") },
+                        onRemove = {
+                            attachments = attachments.filterNot { it.localPath == att.localPath }
+                        },
                     )
                 }
             }
@@ -523,6 +555,18 @@ private fun ComposerScreen(
         }
     }
 
+    previewAttachment?.let { att ->
+        MediaPreviewDialog(
+            attachment = att,
+            canRemove = !isSending,
+            onRemove = {
+                attachments = attachments.filterNot { it.localPath == att.localPath }
+                previewAttachment = null
+            },
+            onDismiss = { previewAttachment = null },
+        )
+    }
+
     if (showConfirmSendDialog) {
         AlertDialog(
             onDismissRequest = { showConfirmSendDialog = false },
@@ -566,6 +610,169 @@ private fun ComposerScreen(
             },
         )
     }
+}
+
+@Composable
+private fun MediaThumbnailTile(
+    attachment: MediaAttachment,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    var thumbnail by remember(attachment.localPath) { mutableStateOf<ImageBitmap?>(null) }
+
+    LaunchedEffect(attachment.localPath, attachment.isVideo) {
+        thumbnail = withContext(Dispatchers.IO) {
+            loadMediaThumbnail(attachment.localPath, attachment.isVideo)
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .size(104.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable(onClick = onClick),
+    ) {
+        val bmp = thumbnail
+        if (bmp != null) {
+            Image(
+                bitmap = bmp,
+                contentDescription = attachment.fileName,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = if (attachment.isVideo) Icons.Default.Videocam else Icons.Default.AttachFile,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(32.dp),
+                )
+            }
+        }
+
+        if (attachment.isVideo) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = "Видео",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+
+        if (enabled) {
+            IconButton(
+                onClick = onRemove,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.6f)),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Убрать",
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(Color.Black.copy(alpha = 0.55f))
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+        ) {
+            Text(
+                text = attachment.fileName,
+                color = Color.White,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MediaPreviewDialog(
+    attachment: MediaAttachment,
+    canRemove: Boolean,
+    onRemove: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var fullImage by remember(attachment.localPath) { mutableStateOf<ImageBitmap?>(null) }
+    if (!attachment.isVideo) {
+        LaunchedEffect(attachment.localPath) {
+            fullImage = withContext(Dispatchers.IO) { loadFullImage(attachment.localPath) }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = attachment.fileName,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        text = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(340.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.Black),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (attachment.isVideo) {
+                    VideoPreviewPlayer(
+                        localPath = attachment.localPath,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    val bmp = fullImage
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp,
+                            contentDescription = attachment.fileName,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Text("Загрузка...", color = Color.White)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDismiss) {
+                Text("Закрыть")
+            }
+        },
+        dismissButton = {
+            if (canRemove) {
+                TextButton(onClick = onRemove) {
+                    Text("Убрать из поста")
+                }
+            }
+        },
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1443,12 +1650,29 @@ private fun ChannelToggleRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ConnectionsScreen(bridge: MessengerBridge) {
+private fun ConnectionsScreen(
+    bridge: MessengerBridge,
+    repository: ChatPosterRepository,
+    syncStorage: SyncFileStorage?,
+    onDataSynced: () -> Unit,
+) {
     val scope = rememberCoroutineScope()
+    val uriHandler = LocalUriHandler.current
+    @Suppress("DEPRECATION")
+    val clipboard = LocalClipboardManager.current
     var status by remember { mutableStateOf<EngineStatus?>(null) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var infoText by remember { mutableStateOf<String?>(null) }
+    var syncPathLabel by remember { mutableStateOf(syncStorage?.currentLocationLabel()) }
+    var syncStatusText by remember { mutableStateOf<String?>(null) }
+    var syncIsError by remember { mutableStateOf(false) }
+
+    // WhatsApp pairing code (no QR needed on phone)
+    var waPhone by remember { mutableStateOf("") }
+    var waBusy by remember { mutableStateOf(false) }
+    var waFeedback by remember { mutableStateOf<String?>(null) }
 
     // Telegram login form fields
     var tgApiId by remember { mutableStateOf("") }
@@ -1532,6 +1756,7 @@ private fun ConnectionsScreen(bridge: MessengerBridge) {
         // --- WhatsApp Card ---
         val waUser = status?.whatsAppUser.orEmpty()
         val waQrBase64 = status?.whatsAppQrPngBase64.orEmpty()
+        val waPairCode = status?.whatsAppPairingCode.orEmpty()
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -1550,36 +1775,116 @@ private fun ConnectionsScreen(bridge: MessengerBridge) {
                     OutlinedButton(onClick = {
                         scope.launch {
                             bridge.logout(MessengerPlatform.WHATSAPP)
-                                .onSuccess { infoText = "WhatsApp отключён"; refresh() }
-                                .onFailure { errorText = it.message }
+                                .onSuccess { waFeedback = "WhatsApp отключён"; refresh() }
+                                .onFailure { waFeedback = "Ошибка: ${it.message}" }
                         }
                     }) {
                         Text("Отключить WhatsApp")
                     }
                 } else {
-                    Button(onClick = {
-                        scope.launch {
-                            errorText = null
-                            infoText = "Запрашиваю QR-код WhatsApp..."
-                            bridge.startWhatsAppLogin()
-                                .onSuccess {
-                                    infoText = "Отсканируйте QR-код в WhatsApp → Связанные устройства"
-                                    refresh()
+                    Text(
+                        "На телефоне можно войти по 8-значному коду без камеры, а на Mac — по QR-коду.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = waPhone,
+                        onValueChange = { waPhone = it },
+                        label = { Text("Номер для входа по коду (+7...)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            enabled = !waBusy && waPhone.isNotBlank(),
+                            onClick = {
+                                scope.launch {
+                                    waBusy = true
+                                    waFeedback = "Запрашиваю 8-значный код привязки WhatsApp..."
+                                    bridge.pairWhatsAppByPhone(waPhone)
+                                        .onSuccess { code ->
+                                            waFeedback = "Введите этот код в WhatsApp → Связанные устройства → Связать по номеру телефона"
+                                            if (code.isNotBlank()) {
+                                                clipboard.setText(AnnotatedString(code))
+                                            }
+                                            refresh()
+                                        }
+                                        .onFailure { waFeedback = "Ошибка WhatsApp: ${it.message}" }
+                                    waBusy = false
                                 }
-                                .onFailure { errorText = it.message }
+                            },
+                        ) {
+                            Text(if (waBusy) "Запрашиваю..." else "Код привязки (без QR)")
                         }
-                    }) {
-                        Text("Подключить по QR-коду")
+                        OutlinedButton(
+                            enabled = !waBusy,
+                            onClick = {
+                                scope.launch {
+                                    waBusy = true
+                                    waFeedback = "Запрашиваю QR-код WhatsApp..."
+                                    bridge.startWhatsAppLogin()
+                                        .onSuccess {
+                                            waFeedback = "Отсканируйте QR-код в WhatsApp → Связанные устройства"
+                                            refresh()
+                                        }
+                                        .onFailure { waFeedback = "Ошибка WhatsApp: ${it.message}" }
+                                    waBusy = false
+                                }
+                            },
+                        ) {
+                            Text("Показать QR-код")
+                        }
                     }
-                }
 
-                if (waQrBase64.isNotBlank() && waState == "WAITING_QR") {
-                    val bitmap = remember(waQrBase64) { decodeBase64Png(waQrBase64) }
-                    if (bitmap != null) {
-                        Image(
-                            bitmap = bitmap,
-                            contentDescription = "WhatsApp QR",
-                            modifier = Modifier.size(220.dp),
+                    if (waPairCode.isNotBlank() && waState == "WAITING_QR") {
+                        Surface(
+                            tonalElevation = 3.dp,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = waPairCode,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                OutlinedButton(onClick = {
+                                    clipboard.setText(AnnotatedString(waPairCode))
+                                    waFeedback = "Код $waPairCode скопирован в буфер обмена"
+                                }) {
+                                    Text("Копировать")
+                                }
+                            }
+                        }
+                    }
+
+                    if (waQrBase64.isNotBlank() && waState == "WAITING_QR") {
+                        val bitmap = remember(waQrBase64) { decodeBase64Png(waQrBase64) }
+                        if (bitmap != null) {
+                            Image(
+                                bitmap = bitmap,
+                                contentDescription = "WhatsApp QR",
+                                modifier = Modifier.size(220.dp),
+                            )
+                        }
+                    }
+
+                    waFeedback?.let { msg ->
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (msg.startsWith("Ошибка")) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
                         )
                     }
                 }
@@ -1695,10 +2000,11 @@ private fun ConnectionsScreen(bridge: MessengerBridge) {
             }
         }
 
-        // --- MAX Card (WebSocket web.max.ru — QR auth) ---
+        // --- MAX Card (WebSocket web.max.ru — QR auth + Deep Link) ---
         val maxState = status?.platforms?.get(MessengerPlatform.MAX) ?: "DISCONNECTED"
         val maxUser = status?.maxUser.orEmpty()
         val maxQrBase64 = status?.maxQrPngBase64.orEmpty()
+        val maxQrLink = status?.maxQrLink.orEmpty()
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -1751,6 +2057,26 @@ private fun ConnectionsScreen(bridge: MessengerBridge) {
                         Text(if (maxBusy) "Запрашиваю..." else "Подключить MAX по QR-коду")
                     }
 
+                    if (maxQrLink.isNotBlank() && maxState == "WAITING_QR") {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(onClick = {
+                                runCatching { uriHandler.openUri(maxQrLink) }
+                                    .onFailure { maxFeedback = "Не удалось открыть ссылку: ${it.message}" }
+                            }) {
+                                Text("Открыть в приложении MAX (без камеры)")
+                            }
+                            OutlinedButton(onClick = {
+                                clipboard.setText(AnnotatedString(maxQrLink))
+                                maxFeedback = "Ссылка авторизации MAX скопирована"
+                            }) {
+                                Text("Копировать ссылку")
+                            }
+                        }
+                    }
+
                     if (maxQrBase64.isNotBlank() && maxState == "WAITING_QR") {
                         val bitmap = remember(maxQrBase64) { decodeBase64Png(maxQrBase64) }
                         if (bitmap != null) {
@@ -1767,6 +2093,101 @@ private fun ConnectionsScreen(bridge: MessengerBridge) {
                             text = msg,
                             style = MaterialTheme.typography.bodySmall,
                             color = if (msg.startsWith("Ошибка")) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        // --- Google Drive / JSON Sync Card ---
+        if (syncStorage != null) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Синхронизация базы (Google Диск / sync_data.json)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "Объединяет контакты, группы и предпочтения между Mac и Android по UUID и времени правки (Last-Write-Wins). " +
+                            "Сессии мессенджеров остаются строго локальными на каждом устройстве.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "Файл синхронизации: ${syncPathLabel ?: "не выбран"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            enabled = syncPathLabel != null,
+                            onClick = {
+                                SyncCoordinator.syncNow(repository, syncStorage)
+                                    .onSuccess { msg ->
+                                        syncIsError = false
+                                        syncStatusText = msg
+                                        onDataSynced()
+                                    }
+                                    .onFailure { err ->
+                                        syncIsError = true
+                                        syncStatusText = "Ошибка синхронизации: ${err.message}"
+                                    }
+                            },
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Синхронизировать сейчас")
+                        }
+                        OutlinedButton(onClick = {
+                            syncStorage.chooseExistingFile { res ->
+                                res.onSuccess { label ->
+                                    syncPathLabel = label
+                                    syncIsError = false
+                                    syncStatusText = "Файл выбран. Нажмите «Синхронизировать сейчас»."
+                                }.onFailure { err ->
+                                    syncIsError = true
+                                    syncStatusText = "Ошибка: ${err.message}"
+                                }
+                            }
+                        }) {
+                            Text("Выбрать sync_data.json")
+                        }
+                        OutlinedButton(onClick = {
+                            syncStorage.createNewFile { res ->
+                                res.onSuccess { label ->
+                                    syncPathLabel = label
+                                    SyncCoordinator.syncNow(repository, syncStorage)
+                                        .onSuccess { msg ->
+                                            syncIsError = false
+                                            syncStatusText = msg
+                                            onDataSynced()
+                                        }
+                                        .onFailure { err ->
+                                            syncIsError = true
+                                            syncStatusText = "Ошибка: ${err.message}"
+                                        }
+                                }.onFailure { err ->
+                                    syncIsError = true
+                                    syncStatusText = "Ошибка: ${err.message}"
+                                }
+                            }
+                        }) {
+                            Text("Создать на Диске")
+                        }
+                    }
+                    syncStatusText?.let { msg ->
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (syncIsError) {
                                 MaterialTheme.colorScheme.error
                             } else {
                                 MaterialTheme.colorScheme.primary

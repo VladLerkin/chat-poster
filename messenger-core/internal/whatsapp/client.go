@@ -40,6 +40,7 @@ type Connector struct {
 	client      *whatsmeow.Client
 	status      string
 	qrPngBase64 string
+	pairingCode string
 	userLabel   string
 	uploads     map[string]uploadedEntry
 }
@@ -86,6 +87,7 @@ func (c *Connector) ensureClient(ctx context.Context) error {
 			c.mu.Lock()
 			c.status = "CONNECTED"
 			c.qrPngBase64 = ""
+			c.pairingCode = ""
 			if cli.Store.ID != nil {
 				c.userLabel = "+" + cli.Store.ID.User
 			}
@@ -127,10 +129,90 @@ func (c *Connector) tryRestoreSession(ctx context.Context) error {
 	return cli.Connect()
 }
 
-func (c *Connector) Status() (state, qrBase64, user string) {
+func (c *Connector) Status() (state, qrBase64, pairingCode, user string) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return c.status, c.qrPngBase64, c.userLabel
+	return c.status, c.qrPngBase64, c.pairingCode, c.userLabel
+}
+
+// PairByPhone links WhatsApp without scanning a QR code using an 8-character pairing code.
+func (c *Connector) PairByPhone(ctx context.Context, phone string) (string, error) {
+	var digits strings.Builder
+	for _, r := range phone {
+		if r >= '0' && r <= '9' {
+			digits.WriteRune(r)
+		}
+	}
+	cleanPhone := digits.String()
+	if len(cleanPhone) < 8 {
+		return "", fmt.Errorf("укажите корректный номер телефона (+7...)")
+	}
+
+	if err := c.ensureClient(ctx); err != nil {
+		return "", err
+	}
+
+	c.mu.RLock()
+	cli := c.client
+	c.mu.RUnlock()
+
+	if cli.Store.ID != nil {
+		if !cli.IsConnected() {
+			if err := cli.Connect(); err != nil {
+				return "", err
+			}
+		}
+		c.mu.Lock()
+		c.status = "CONNECTED"
+		c.pairingCode = ""
+		c.qrPngBase64 = ""
+		c.userLabel = "+" + cli.Store.ID.User
+		c.mu.Unlock()
+		return "", nil
+	}
+
+	if !cli.IsConnected() {
+		qrChan, err := cli.GetQRChannel(context.Background())
+		if err != nil {
+			return "", fmt.Errorf("get qr channel: %w", err)
+		}
+		if err := cli.Connect(); err != nil {
+			return "", fmt.Errorf("connect whatsapp: %w", err)
+		}
+		// Wait briefly for the first QR event so the login websocket is fully ready
+		select {
+		case <-qrChan:
+		case <-time.After(3 * time.Second):
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+		// Drain remaining QR events in background
+		go func() {
+			for evt := range qrChan {
+				if evt.Event == "success" {
+					c.mu.Lock()
+					c.status = "CONNECTED"
+					c.pairingCode = ""
+					c.qrPngBase64 = ""
+					if cli.Store.ID != nil {
+						c.userLabel = "+" + cli.Store.ID.User
+					}
+					c.mu.Unlock()
+				}
+			}
+		}()
+	}
+
+	code, err := cli.PairPhone(ctx, cleanPhone, true, whatsmeow.PairClientChrome, "Chrome (Android)")
+	if err != nil {
+		return "", fmt.Errorf("WhatsApp PairPhone: %w", err)
+	}
+
+	c.mu.Lock()
+	c.pairingCode = code
+	c.status = "WAITING_QR"
+	c.mu.Unlock()
+	return code, nil
 }
 
 func (c *Connector) StartLogin(ctx context.Context) (string, error) {

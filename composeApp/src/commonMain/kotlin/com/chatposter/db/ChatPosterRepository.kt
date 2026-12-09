@@ -7,6 +7,12 @@ import com.chatposter.domain.MessengerPlatform
 import com.chatposter.domain.PreferenceProfile
 import com.chatposter.domain.Recipient
 import com.chatposter.domain.RecipientChannel
+import com.chatposter.sync.SyncAudienceGroup
+import com.chatposter.sync.SyncPreferenceProfile
+import com.chatposter.sync.SyncRecipient
+import com.chatposter.sync.SyncRecipientChannel
+import com.chatposter.sync.SyncRecipientGroupLink
+import com.chatposter.sync.SyncSnapshot
 import kotlinx.datetime.Clock
 import kotlin.random.Random
 
@@ -383,6 +389,118 @@ class ChatPosterRepository(
             error_message = errorMessage,
             created_at = nowMillis(),
         )
+    }
+
+    fun exportSyncSnapshot(): SyncSnapshot = SyncSnapshot(
+        schemaVersion = 1,
+        exportedAt = nowMillis(),
+        preferenceProfiles = queries.selectAllPreferenceProfilesForSync().executeAsList().map { r ->
+            SyncPreferenceProfile(
+                id = r.id,
+                name = r.name,
+                platformsCsv = r.platforms_csv,
+                updatedAt = r.updated_at,
+                deletedAt = r.deleted_at,
+            )
+        },
+        audienceGroups = queries.selectAllAudienceGroupsForSync().executeAsList().map { r ->
+            SyncAudienceGroup(
+                id = r.id,
+                name = r.name,
+                colorHex = r.color_hex,
+                updatedAt = r.updated_at,
+                deletedAt = r.deleted_at,
+            )
+        },
+        recipients = queries.selectAllRecipientsForSync().executeAsList().map { r ->
+            SyncRecipient(
+                id = r.id,
+                name = r.name,
+                phoneE164 = r.phone_e164,
+                isGroup = r.is_group != 0L,
+                preferenceProfileId = r.preference_profile_id,
+                notes = r.notes,
+                updatedAt = r.updated_at,
+                deletedAt = r.deleted_at,
+            )
+        },
+        recipientChannels = queries.selectAllChannelsForSync().executeAsList().map { r ->
+            SyncRecipientChannel(
+                id = r.id,
+                recipientId = r.recipient_id,
+                platform = r.platform,
+                externalChatId = r.external_chat_id,
+                displayHandle = r.display_handle,
+                isAvailable = r.is_available != 0L,
+                isEnabled = r.is_enabled != 0L,
+                updatedAt = r.updated_at,
+                deletedAt = r.deleted_at,
+            )
+        },
+        recipientGroupLinks = queries.selectAllRecipientGroupLinksForSync().executeAsList().map { r ->
+            SyncRecipientGroupLink(
+                recipientId = r.recipient_id,
+                groupId = r.group_id,
+                updatedAt = r.updated_at,
+                deletedAt = r.deleted_at,
+            )
+        },
+    )
+
+    fun applyMergedSnapshot(snapshot: SyncSnapshot) {
+        queries.transaction {
+            for (p in snapshot.preferenceProfiles) {
+                queries.upsertPreferenceProfile(
+                    id = p.id,
+                    name = p.name,
+                    platforms_csv = p.platformsCsv,
+                    updated_at = p.updatedAt,
+                    deleted_at = p.deletedAt,
+                )
+            }
+            for (g in snapshot.audienceGroups) {
+                queries.upsertAudienceGroup(
+                    id = g.id,
+                    name = g.name,
+                    color_hex = g.colorHex,
+                    updated_at = g.updatedAt,
+                    deleted_at = g.deletedAt,
+                )
+            }
+            for (r in snapshot.recipients) {
+                queries.upsertRecipient(
+                    id = r.id,
+                    name = r.name,
+                    phone_e164 = r.phoneE164,
+                    is_group = if (r.isGroup) 1L else 0L,
+                    preference_profile_id = r.preferenceProfileId,
+                    notes = r.notes,
+                    updated_at = r.updatedAt,
+                    deleted_at = r.deletedAt,
+                )
+            }
+            for (c in snapshot.recipientChannels) {
+                queries.upsertRecipientChannel(
+                    id = c.id,
+                    recipient_id = c.recipientId,
+                    platform = c.platform,
+                    external_chat_id = c.externalChatId,
+                    display_handle = c.displayHandle,
+                    is_available = if (c.isAvailable) 1L else 0L,
+                    is_enabled = if (c.isEnabled) 1L else 0L,
+                    updated_at = c.updatedAt,
+                    deleted_at = c.deletedAt,
+                )
+            }
+            for (l in snapshot.recipientGroupLinks) {
+                queries.upsertRecipientGroupLink(
+                    recipient_id = l.recipientId,
+                    group_id = l.groupId,
+                    updated_at = l.updatedAt,
+                    deleted_at = l.deletedAt,
+                )
+            }
+        }
     }
 
     private fun normalizePhone(raw: String): String {

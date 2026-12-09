@@ -9,6 +9,7 @@ import com.chatposter.db.ChatPosterDatabase
 import com.chatposter.db.ChatPosterRepository
 import com.chatposter.db.DatabaseDriverFactory
 import com.chatposter.domain.MediaAttachment
+import com.chatposter.sync.DesktopSyncStorage
 import com.chatposter.ui.ChatPosterApp
 import java.awt.FileDialog
 import java.awt.Frame
@@ -19,6 +20,7 @@ fun main() = application {
     val driver = DatabaseDriverFactory().createDriver()
     val repository = ChatPosterRepository(ChatPosterDatabase(driver))
     val bridge = DesktopGoBridge()
+    val syncStorage = DesktopSyncStorage()
 
     Window(
         onCloseRequest = {
@@ -31,6 +33,7 @@ fun main() = application {
         ChatPosterApp(
             repository = repository,
             bridge = bridge,
+            syncStorage = syncStorage,
             onPickMedia = { pickDesktopMediaFiles() },
         )
     }

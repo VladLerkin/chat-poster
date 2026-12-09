@@ -51,21 +51,23 @@ func (e *Engine) dispatch(req protocol.Request) protocol.Response {
 		return okResp(map[string]string{"status": "pong"})
 
 	case "status":
-		waState, waQR, waUser := e.wa.Status()
+		waState, waQR, waPairCode, waUser := e.wa.Status()
 		tgState, tgUser := e.tg.Status()
-		mxState, mxQR, mxUser := e.mx.Status()
+		mxState, mxQR, mxQRLink, mxUser := e.mx.Status()
 		return okResp(protocol.StatusData{
-			EngineVersion: "1.0.1",
+			EngineVersion: "1.0.2",
 			Platforms: map[protocol.Platform]string{
 				protocol.PlatformTelegram: tgState,
 				protocol.PlatformWhatsApp: waState,
 				protocol.PlatformMax:      mxState,
 			},
-			WhatsAppQR:   waQR,
-			WhatsAppUser: waUser,
-			TelegramUser: tgUser,
-			MaxQR:        mxQR,
-			MaxUser:      mxUser,
+			WhatsAppQR:          waQR,
+			WhatsAppPairingCode: waPairCode,
+			WhatsAppUser:        waUser,
+			TelegramUser:        tgUser,
+			MaxQR:               mxQR,
+			MaxQRLink:           mxQRLink,
+			MaxUser:             mxUser,
 		})
 
 	case "wa_start_login":
@@ -74,6 +76,17 @@ func (e *Engine) dispatch(req protocol.Request) protocol.Response {
 			return errResp(err)
 		}
 		return okResp(map[string]string{"qr_png_base64": qrBase64})
+
+	case "wa_pair_phone":
+		var payload protocol.WhatsAppPairPayload
+		if err := json.Unmarshal(req.Payload, &payload); err != nil {
+			return errResp(err)
+		}
+		code, err := e.wa.PairByPhone(ctx, payload.Phone)
+		if err != nil {
+			return errResp(err)
+		}
+		return okResp(map[string]string{"pairing_code": code})
 
 	case "tg_start_login":
 		var payload protocol.TelegramLoginPayload

@@ -131,3 +131,19 @@ VALUES (?, ?, ?, ?, ?, ?, ?);
 
 selectRecentSendLogs:
 SELECT * FROM send_logs ORDER BY created_at DESC LIMIT ?;
+
+-- Queries: Full Sync (includes soft-deleted tombstones so deletions propagate across devices)
+selectAllPreferenceProfilesForSync:
+SELECT * FROM preference_profiles;
+
+selectAllAudienceGroupsForSync:
+SELECT * FROM audience_groups;
+
+selectAllRecipientsForSync:
+SELECT * FROM recipients;
+
+selectAllChannelsForSync:
+SELECT * FROM recipient_channels;
+
+selectAllRecipientGroupLinksForSync:
+SELECT * FROM recipient_audience_groups;

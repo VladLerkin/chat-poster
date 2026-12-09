@@ -4,7 +4,13 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (December 2026)
 
-**v1.0.1** (2026-12-09) — Current release
+**v1.0.2** (2026-12-09) — Current release
+
+* **Google Drive / JSON Sync (Stage 5):** Added local-first database sync via `sync_data.json` with deterministic Last-Write-Wins merge (`UUID` + `updated_at` + `deleted_at` tombstones), auto-detecting Google Drive for Desktop on macOS and using Android SAF (`OpenDocument`/`CreateDocument`) on Android. Messenger sessions remain strictly local per device.
+* **Media Thumbnails & Click-to-Preview:** Added 104×104 dp photo and video frame thumbnails in the Post Composer on both Desktop (Skia + `qlmanage`/`ffmpeg`) and Android (`BitmapFactory` + `MediaMetadataRetriever`), with full-size photo preview dialog, in-app `VideoView` playback on Android, and native OS video player launch on Desktop.
+* **Camera-Free Mobile Auth:** Added WhatsApp 8-digit pairing code login (`PairPhone`) with one-tap clipboard copy and MAX deep-link authorization button (`Открыть в приложении MAX`) so all three messengers can be linked on a single Android phone without scanning a QR code.
+
+**v1.0.1** (2026-12-09)
 
 * **Major Toolchain Upgrade:** Upgraded to **Gradle 9.8.1**, **JDK 25**, **Kotlin 2.4.21**, **Compose Multiplatform 1.12.2**, **Android Gradle Plugin 9.5.3** (`compileSdk`/`targetSdk` 37), **SQLDelight 2.4.1**, `kotlinx-coroutines 1.11.0`, `kotlinx-serialization 1.13.0`, and `androidx-activity-compose 1.13.0`.
 * **AGP 9 Module Split:** Extracted thin `:androidApp` module while `:composeApp` uses `com.android.kotlin.multiplatform.library`; removed Gradle 9.6 and Compose 1.12 deprecation warnings (`PrimaryTabRow`, `tasks.register`).

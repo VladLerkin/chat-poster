@@ -74,6 +74,14 @@ private data class QrResponse(
     @SerialName("qr_png_base64") val qrPngBase64: String = "",
 )
 
+@Serializable
+private data class WaPairPayload(val phone: String)
+
+@Serializable
+private data class WaPairResponse(
+    @SerialName("pairing_code") val pairingCode: String = "",
+)
+
 /**
  * Launches the bundled Go `desktop-bridge` binary as a child process
  * and communicates over stdin/stdout JSON lines.
@@ -166,6 +174,10 @@ class DesktopGoBridge(
 
     override suspend fun startWhatsAppLogin(): Result<String> =
         call<QrResponse>("wa_start_login").map { it.qrPngBase64 }
+
+    override suspend fun pairWhatsAppByPhone(phone: String): Result<String> =
+        call<WaPairResponse>("wa_pair_phone", json.encodeToJsonElement(WaPairPayload(phone)))
+            .map { it.pairingCode }
 
     override suspend fun startTelegramLogin(apiId: Int, apiHash: String, phone: String): Result<Unit> =
         call<JsonElement>("tg_start_login", json.encodeToJsonElement(TgLoginPayload(apiId, apiHash, phone))).map { }

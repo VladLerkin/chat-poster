@@ -75,6 +75,14 @@ private data class AndroidQrResponse(
     @SerialName("qr_png_base64") val qrPngBase64: String = "",
 )
 
+@Serializable
+private data class AndroidWaPairPayload(val phone: String)
+
+@Serializable
+private data class AndroidWaPairResponse(
+    @SerialName("pairing_code") val pairingCode: String = "",
+)
+
 /**
  * Runs the pure-Go messenger engine packaged as `libmessenger_bridge.so` in Android's
  * nativeLibraryDir (extracted with execute permissions on Android 10-16+) and communicates
@@ -154,6 +162,10 @@ class AndroidGoBridge(
 
     override suspend fun startWhatsAppLogin(): Result<String> =
         call<AndroidQrResponse>("wa_start_login").map { it.qrPngBase64 }
+
+    override suspend fun pairWhatsAppByPhone(phone: String): Result<String> =
+        call<AndroidWaPairResponse>("wa_pair_phone", json.encodeToJsonElement(AndroidWaPairPayload(phone)))
+            .map { it.pairingCode }
 
     override suspend fun startTelegramLogin(apiId: Int, apiHash: String, phone: String): Result<Unit> =
         call<JsonElement>("tg_start_login", json.encodeToJsonElement(AndroidTgLoginPayload(apiId, apiHash, phone))).map { }

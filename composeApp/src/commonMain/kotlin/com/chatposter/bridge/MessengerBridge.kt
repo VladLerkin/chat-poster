@@ -9,9 +9,11 @@ data class EngineStatus(
     @SerialName("engine_version") val engineVersion: String,
     val platforms: Map<MessengerPlatform, String>,
     @SerialName("whatsapp_qr_png_base64") val whatsAppQrPngBase64: String? = null,
+    @SerialName("whatsapp_pairing_code") val whatsAppPairingCode: String? = null,
     @SerialName("whatsapp_user") val whatsAppUser: String? = null,
     @SerialName("telegram_user") val telegramUser: String? = null,
     @SerialName("max_qr_png_base64") val maxQrPngBase64: String? = null,
+    @SerialName("max_qr_link") val maxQrLink: String? = null,
     @SerialName("max_user") val maxUser: String? = null,
 )
 
@@ -44,6 +46,7 @@ data class UploadedMedia(
 interface MessengerBridge {
     suspend fun getStatus(): Result<EngineStatus>
     suspend fun startWhatsAppLogin(): Result<String>
+    suspend fun pairWhatsAppByPhone(phone: String): Result<String>
     suspend fun startTelegramLogin(apiId: Int, apiHash: String, phone: String): Result<Unit>
     suspend fun submitTelegramCode(code: String, password: String = ""): Result<Unit>
     suspend fun startMaxQrLogin(): Result<String>

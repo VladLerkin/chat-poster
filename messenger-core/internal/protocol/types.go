@@ -24,13 +24,19 @@ type Response struct {
 }
 
 type StatusData struct {
-	EngineVersion string              `json:"engine_version"`
-	Platforms     map[Platform]string `json:"platforms"`
-	WhatsAppQR    string              `json:"whatsapp_qr_png_base64,omitempty"`
-	WhatsAppUser  string              `json:"whatsapp_user,omitempty"`
-	TelegramUser  string              `json:"telegram_user,omitempty"`
-	MaxQR         string              `json:"max_qr_png_base64,omitempty"`
-	MaxUser       string              `json:"max_user,omitempty"`
+	EngineVersion       string              `json:"engine_version"`
+	Platforms           map[Platform]string `json:"platforms"`
+	WhatsAppQR          string              `json:"whatsapp_qr_png_base64,omitempty"`
+	WhatsAppPairingCode string              `json:"whatsapp_pairing_code,omitempty"`
+	WhatsAppUser        string              `json:"whatsapp_user,omitempty"`
+	TelegramUser        string              `json:"telegram_user,omitempty"`
+	MaxQR               string              `json:"max_qr_png_base64,omitempty"`
+	MaxQRLink           string              `json:"max_qr_link,omitempty"`
+	MaxUser             string              `json:"max_user,omitempty"`
+}
+
+type WhatsAppPairPayload struct {
+	Phone string `json:"phone"`
 }
 
 type MaxLoginPayload struct {

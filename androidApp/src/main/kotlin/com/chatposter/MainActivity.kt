@@ -1,6 +1,7 @@
 package com.chatposter
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
@@ -14,6 +15,7 @@ import com.chatposter.db.ChatPosterDatabase
 import com.chatposter.db.ChatPosterRepository
 import com.chatposter.db.DatabaseDriverFactory
 import com.chatposter.domain.MediaAttachment
+import com.chatposter.sync.SyncFileStorage
 import com.chatposter.ui.ChatPosterApp
 import java.io.File
 
@@ -23,6 +25,9 @@ class MainActivity : ComponentActivity() {
 
     private var pendingMediaCallback: ((List<MediaAttachment>) -> Unit)? = null
     private var pendingContactsCallback: ((Result<Int>) -> Unit)? = null
+    private var pendingSyncUriCallback: ((Result<String>) -> Unit)? = null
+
+    private val prefs by lazy { getSharedPreferences("chat_poster_prefs", MODE_PRIVATE) }
 
     private val pickMediaLauncher = registerForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments(),
@@ -45,6 +50,64 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val openSyncFileLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        handlePickedSyncUri(uri)
+    }
+
+    private val createSyncFileLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri: Uri? ->
+        handlePickedSyncUri(uri)
+    }
+
+    private fun handlePickedSyncUri(uri: Uri?) {
+        val cb = pendingSyncUriCallback
+        pendingSyncUriCallback = null
+        if (uri == null) return
+        runCatching {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        }
+        prefs.edit().putString(KEY_SYNC_URI, uri.toString()).apply()
+        val label = resolveFileName(uri) ?: uri.toString()
+        cb?.invoke(Result.success(label))
+    }
+
+    private fun savedSyncUri(): Uri? =
+        prefs.getString(KEY_SYNC_URI, null)?.let { Uri.parse(it) }
+
+    private val androidSyncStorage = object : SyncFileStorage {
+        override fun currentLocationLabel(): String? {
+            val uri = savedSyncUri() ?: return null
+            return resolveFileName(uri) ?: uri.lastPathSegment ?: uri.toString()
+        }
+
+        override fun chooseExistingFile(onChosen: (Result<String>) -> Unit) {
+            pendingSyncUriCallback = onChosen
+            openSyncFileLauncher.launch(arrayOf("application/json", "*/*"))
+        }
+
+        override fun createNewFile(onCreated: (Result<String>) -> Unit) {
+            pendingSyncUriCallback = onCreated
+            createSyncFileLauncher.launch("sync_data.json")
+        }
+
+        override fun readJson(): Result<String?> = runCatching {
+            val uri = savedSyncUri() ?: error("Сначала выберите или создайте sync_data.json на Google Диске")
+            contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+        }
+
+        override fun writeJson(content: String): Result<Unit> = runCatching {
+            val uri = savedSyncUri() ?: error("Сначала выберите или создайте sync_data.json на Google Диске")
+            contentResolver.openOutputStream(uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use { it.write(content) }
+                ?: error("Не удалось открыть файл для записи")
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         bridge = AndroidGoBridge(applicationContext)
@@ -55,6 +118,7 @@ class MainActivity : ComponentActivity() {
             ChatPosterApp(
                 repository = repository,
                 bridge = bridge,
+                syncStorage = androidSyncStorage,
                 onPickMediaAsync = { onPicked ->
                     pendingMediaCallback = onPicked
                     pickMediaLauncher.launch(arrayOf("image/*", "video/*"))
@@ -99,5 +163,9 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         bridge.shutdown()
         super.onDestroy()
+    }
+
+    companion object {
+        private const val KEY_SYNC_URI = "sync_data_uri"
     }
 }

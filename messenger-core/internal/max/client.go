@@ -82,6 +82,7 @@ type Connector struct {
 
 	verifyToken string
 	qrPngBase64 string
+	qrLink      string
 	cancelQR    context.CancelFunc
 	cachedChats []protocol.RemoteChat
 	uploads     map[string]uploadedAttach
@@ -102,10 +103,10 @@ func (c *Connector) sessionPath() string {
 	return filepath.Join(c.dataDir, "max_session.json")
 }
 
-func (c *Connector) Status() (state, qrBase64, user string) {
+func (c *Connector) Status() (state, qrBase64, qrLink, user string) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return c.status, c.qrPngBase64, c.sess.UserLabel
+	return c.status, c.qrPngBase64, c.qrLink, c.sess.UserLabel
 }
 
 func (c *Connector) saveSessionLocked() {
@@ -375,6 +376,7 @@ func (c *Connector) StartQRLogin(ctx context.Context) (string, error) {
 	pollCtx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	c.mu.Lock()
 	c.qrPngBase64 = b64
+	c.qrLink = qrResp.QRLink
 	c.status = "WAITING_QR"
 	c.cancelQR = cancel
 	c.mu.Unlock()
@@ -470,6 +472,7 @@ func (c *Connector) confirmQRLogin(ctx context.Context, trackID string) error {
 	c.sess.LoginToken = loginToken
 	c.sess.UserLabel = label
 	c.qrPngBase64 = ""
+	c.qrLink = ""
 	c.saveSessionLocked()
 	c.mu.Unlock()
 
