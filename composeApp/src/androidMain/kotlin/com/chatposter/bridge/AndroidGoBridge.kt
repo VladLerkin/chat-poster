@@ -133,6 +133,9 @@ class AndroidGoBridge(
             }
             pb.environment()["SSL_CERT_DIR"] =
                 "/apex/com.android.conscrypt/cacerts:/system/etc/security/cacerts"
+            // Android has no /etc/resolv.conf; provide reliable anycast DNS servers so
+            // pure-Go DNS resolution never falls back to [::1]:53 across Wi-Fi/LTE switches.
+            pb.environment()["CHAT_POSTER_DNS_SERVERS"] = "8.8.8.8:53,1.1.1.1:53,77.88.8.8:53"
 
             val proc = pb.start()
 

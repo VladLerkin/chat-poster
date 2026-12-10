@@ -4,7 +4,12 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (December 2026)
 
-**v1.0.10** (2026-12-10) — Current release
+**v1.0.11** (2026-12-10) — Current release
+
+* **Android Pure-Go DNS Fix (`lookup ... on [::1]:53: connection refused`):** Added `configureDNSFallback()` in `messenger-core/cmd/desktop-bridge/main.go` and passed `CHAT_POSTER_DNS_SERVERS=8.8.8.8:53,1.1.1.1:53,77.88.8.8:53` from `AndroidGoBridge.kt` so Go's `net.DefaultResolver` uses rotating public anycast DNS servers whenever `/etc/resolv.conf` is absent on Android, fixing WhatsApp and MAX reconnect/sending failures after idle or Wi-Fi/LTE switches.
+* **WhatsApp Reconnect Hardening:** Extended `waitLoggedIn` timeout to 15s and automatically restores the WhatsApp session from disk if the client was not yet initialized.
+
+**v1.0.10** (2026-12-10)
 
 * **Documentation & Onboarding (`README.md`):** Separated the Quick Start into dedicated **For Users** and **Building from Source (For Developers)** guides, documenting Android Gallery Share, Google Drive `sync_data.json` sync, and the step-by-step **Second-Screen QR Code trick** for linking MAX on a single phone.
 

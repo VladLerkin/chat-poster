@@ -336,7 +336,13 @@ func (c *Connector) waitLoggedIn(ctx context.Context) (*whatsmeow.Client, error)
 	cli := c.client
 	c.mu.RUnlock()
 	if cli == nil {
-		return nil, fmt.Errorf("WhatsApp не подключён")
+		_ = c.tryRestoreSession(ctx)
+		c.mu.RLock()
+		cli = c.client
+		c.mu.RUnlock()
+		if cli == nil {
+			return nil, fmt.Errorf("WhatsApp не подключён")
+		}
 	}
 	if cli.IsLoggedIn() {
 		return cli, nil
@@ -347,7 +353,7 @@ func (c *Connector) waitLoggedIn(ctx context.Context) (*whatsmeow.Client, error)
 	if !cli.IsConnected() {
 		_ = cli.Connect()
 	}
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		if cli.IsLoggedIn() {
 			return cli, nil
