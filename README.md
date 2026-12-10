@@ -12,9 +12,9 @@
 - 📤 **One-Click Multi-Messenger Broadcast** — Write a post once (text + multiple photos & videos) and send it to personal chats and groups across **Telegram**, **WhatsApp**, and **MAX** from your personal accounts.
 - 👥 **Custom Audience Groups & Preference Profiles** — Organize contacts into overlapping groups ("Family", "Friends", etc.) and assign 1–2 preferred delivery channels per person (e.g., `MAX + WhatsApp`, `Telegram + WhatsApp`) with automatic deduplication.
 - ⚡ **Upload Once, Send to All** — Photos and videos are uploaded **once per messenger** and reused by server reference (`InputPhoto`/`InputDocument` in Telegram, `UploadResponse` in WhatsApp, `photoToken`/`fileId` in MAX).
-- 📝 **Automatic Markdown Conversion** — Write in standard Markdown with live per-platform preview (Telegram HTML, WhatsApp formatting + expanded links, MAX Markdown).
+- 📝 **Markdown, Quick Emoji Picker & Media Previews** — Write in Markdown with cursor-aware formatting, quick emoji picker, live per-platform preview, photo/video thumbnails, Android Photo Picker, and direct **Share from Gallery** into Chat Poster.
 - 🔍 **Passive Contact Discovery (Zero Invites)** — Import existing dialogs/groups from Telegram, WhatsApp, and MAX, import Android address book (`ContactsContract`), silently verify WhatsApp numbers (`IsOnWhatsApp`), and skip non-`+7` numbers for MAX automatically.
-- 🔒 **100% Local & Serverless** — All sessions and SQLite data stay on your device (`~/.chat-poster/` on Desktop, app private storage on Android).
+- ☁️ **Local-First Sync & Privacy** — Sync contacts, groups, and preferences between Mac and Android via `sync_data.json` (e.g. Google Drive) using Last-Write-Wins merge, while keeping all messenger sessions strictly local on each device.
 
 ## 📦 Download
 
@@ -32,7 +32,42 @@
 - 🪟 **Windows** — `.msi` installer
 - 📱 **Android** — `.apk` for Android 8.0+ (`arm64-v8a` & `x86_64`)
 
-## 🚀 Quick Start
+## 👤 Quick Start (For Users)
+
+### 1. Install the App
+Download the installer for your platform from [GitHub Releases](https://github.com/VladLerkin/chat-poster/releases) and open **Chat Poster**.
+
+### 2. Connect Your Messengers (*Connections / Подключения* tab)
+Each device links independently as its own personal session:
+
+- **Telegram:** Get your personal `api_id` and `api_hash` at [my.telegram.org](https://my.telegram.org), enter your phone number, and confirm with the login code (and 2FA password if enabled).
+- **WhatsApp:**
+  - *On Desktop:* Click **Show QR Code** and scan it from your phone (*WhatsApp → Linked Devices → Link a Device*).
+  - *On Android (single phone):* Enter your phone number (`+7...`), tap **Pairing Code (no QR)** (`Код привязки (без QR)`), and enter the 8-character code in *WhatsApp → Linked Devices → Link with phone number instead*. (Or use the **Share QR Code** trick below.)
+- **MAX (VK MAX):** MAX blocks direct SMS login (`opcode 17`) with an anti-bot check, so authorization uses QR code:
+  - *On Desktop:* Click **Connect MAX by QR** and scan it from your phone (*MAX → Settings → Devices → Link Device*).
+  - *On Android (single phone — Second-Screen QR Trick):*
+    1. Tap **Connect MAX by QR** (`Подключить MAX по QR-коду`).
+    2. Tap **Share QR Code** (`Поделиться QR-кодом`) and send the QR image to **Telegram Saved Messages** (or any second device/computer).
+    3. Open the image on your Mac / second screen.
+    4. Open **MAX** on your phone → **Settings → Devices → Link Device** and scan the QR code from the second screen.
+    5. Return to **Chat Poster** — the built-in foreground keep-alive service keeps the session active while you switch apps, and MAX switches to `CONNECTED` automatically.
+
+### 3. Organize Contacts & Groups
+- Go to **Contacts** (`Контакты`) to import existing chats/groups from your connected messengers (and your phone's address book on Android).
+- Create overlapping audience groups in **Groups** (`Группы`) and choose 1–2 preferred delivery channels per contact.
+
+### 4. Compose & Send
+- Write your post in the **Post** (`Пост`) tab using Markdown, quick emojis, and the media picker — or on Android, select multiple photos/videos right in your **Gallery**, tap **Share**, and choose **Chat Poster** to attach them directly.
+- Pick one or more groups, review the delivery plan, and send!
+
+### 5. Sync Contacts & Groups Between Desktop & Android (Optional)
+- At the bottom of the **Connections** (`Подключения`) tab, find **Database Sync (`sync_data.json`)**.
+- On **macOS**, Google Drive for Desktop (`~/Library/CloudStorage/GoogleDrive-*/My Drive/ChatPoster/sync_data.json`) is detected automatically.
+- On **Android**, tap **Select `sync_data.json`** and pick the same file from Google Drive.
+- Tap **Sync Now** (`Синхронизировать сейчас`) on either device to merge contacts, groups, and preferences. Messenger sessions are never uploaded and remain strictly local.
+
+## 💻 Building from Source (For Developers)
 
 ### Prerequisites
 - **JDK 25** (Temurin / OpenJDK)
