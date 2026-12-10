@@ -4,7 +4,11 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (December 2026)
 
-**v1.0.6** (2026-12-10) — Current release
+**v1.0.7** (2026-12-10) — Current release
+
+* **Quick Emoji Picker & Cursor-Aware Formatting:** Added a toggleable **«😊 Эмодзи»** panel in the Post Composer with curated gestures (👋 🙏 🙌 👏 👍), smileys (😊 😄 🥰 🤗), flowers (🌸 🌷 🌹 💐), and celebration emojis (❤️ 🎉 🎂 ✨), and switched the editor to `TextFieldValue` so emojis and Markdown shortcuts (`Ж`, `К`, `З`, `Ссылка`) insert at the cursor position or wrap selected text.
+
+**v1.0.6** (2026-12-10)
 
 * **Groups Mobile Layout Fix:** Changed the selected group card header from a horizontal `Row` to a vertical `Column` (group title + delete icon on top, full-width wrapping `FlowRow` of action buttons below with `maxLines = 1`) and shortened the new group input label so long group names never squash action buttons on narrow mobile screens.
 

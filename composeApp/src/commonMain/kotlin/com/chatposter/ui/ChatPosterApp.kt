@@ -79,10 +79,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.chatposter.bridge.EngineStatus
@@ -273,6 +276,13 @@ fun ChatPosterApp(
     }
 }
 
+private val quickEmojiGroups: List<Pair<String, List<String>>> = listOf(
+    "Жесты" to listOf("👋", "🙏", "🙌", "👏", "👍", "🤝", "✌️", "🫶"),
+    "Смайлы" to listOf("😊", "😄", "🥰", "😍", "🤗", "😘", "😉", "🥳", "😎", "😅"),
+    "Цветы" to listOf("🌸", "🌷", "🌹", "🌺", "🌻", "🌼", "💐", "🍀", "🌿", "☀️", "🌈", "✨"),
+    "Праздник" to listOf("❤️", "🧡", "💛", "💚", "💙", "💜", "🤍", "🎉", "🎂", "🎁", "🥂", "🔥", "⭐"),
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ComposerScreen(
@@ -287,12 +297,34 @@ private fun ComposerScreen(
     onPickMediaAsync: (((List<MediaAttachment>) -> Unit) -> Unit)?,
 ) {
     val scope = rememberCoroutineScope()
-    var postText by remember { mutableStateOf("") }
+    var postField by remember { mutableStateOf(TextFieldValue("")) }
+    val postText = postField.text
+    var showEmojiPicker by remember { mutableStateOf(false) }
     var attachments by remember { mutableStateOf<List<MediaAttachment>>(emptyList()) }
     var previewPlatformIndex by remember { mutableStateOf(0) }
     var sendProgress by remember { mutableStateOf<SendBatchProgress?>(null) }
     var showConfirmSendDialog by remember { mutableStateOf(false) }
     var previewAttachment by remember { mutableStateOf<MediaAttachment?>(null) }
+
+    fun insertAtCursor(snippet: String) {
+        val text = postField.text
+        val start = postField.selection.min.coerceIn(0, text.length)
+        val end = postField.selection.max.coerceIn(0, text.length)
+        val updated = text.substring(0, start) + snippet + text.substring(end)
+        val newCursor = start + snippet.length
+        postField = TextFieldValue(updated, TextRange(newCursor))
+    }
+
+    fun wrapSelection(prefix: String, suffix: String, placeholder: String) {
+        val text = postField.text
+        val start = postField.selection.min.coerceIn(0, text.length)
+        val end = postField.selection.max.coerceIn(0, text.length)
+        val inner = if (end > start) text.substring(start, end) else placeholder
+        val snippet = "$prefix$inner$suffix"
+        val updated = text.substring(0, start) + snippet + text.substring(end)
+        val newCursor = start + snippet.length
+        postField = TextFieldValue(updated, TextRange(newCursor))
+    }
 
     val profilesById = remember(profiles) { profiles.associateBy { it.id } }
     val deliveryPlan = remember(selectedGroupIds, recipients, profilesById) {
@@ -382,16 +414,63 @@ private fun ComposerScreen(
 
         Text("2. Текст поста (Markdown)", style = MaterialTheme.typography.titleMedium)
 
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AssistChip(onClick = { postText += "**жирный**" }, label = { Text("Ж") })
-            AssistChip(onClick = { postText += "*курсив*" }, label = { Text("К") })
-            AssistChip(onClick = { postText += "~~зачёркнутый~~" }, label = { Text("З") })
-            AssistChip(onClick = { postText += "[текст](https://example.com)" }, label = { Text("Ссылка") })
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            AssistChip(onClick = { wrapSelection("**", "**", "жирный") }, label = { Text("Ж") })
+            AssistChip(onClick = { wrapSelection("*", "*", "курсив") }, label = { Text("К") })
+            AssistChip(onClick = { wrapSelection("~~", "~~", "зачёркнутый") }, label = { Text("З") })
+            AssistChip(onClick = { insertAtCursor("[текст](https://example.com)") }, label = { Text("Ссылка") })
+            FilterChip(
+                selected = showEmojiPicker,
+                onClick = { showEmojiPicker = !showEmojiPicker },
+                label = { Text("😊 Эмодзи") },
+            )
+        }
+
+        if (showEmojiPicker) {
+            Surface(
+                tonalElevation = 2.dp,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    for ((category, emojis) in quickEmojiGroups) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = category,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                for (emoji in emojis) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable(enabled = !isSending) { insertAtCursor(emoji) }
+                                            .padding(horizontal = 7.dp, vertical = 4.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(text = emoji, fontSize = 22.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         OutlinedTextField(
-            value = postText,
-            onValueChange = { postText = it },
+            value = postField,
+            onValueChange = { postField = it },
             enabled = !isSending,
             label = { Text("Текст сообщения") },
             minLines = 4,
