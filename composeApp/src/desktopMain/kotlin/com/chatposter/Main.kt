@@ -1,5 +1,8 @@
 package com.chatposter
 
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
@@ -11,6 +14,7 @@ import com.chatposter.db.DatabaseDriverFactory
 import com.chatposter.domain.MediaAttachment
 import com.chatposter.sync.DesktopSyncStorage
 import com.chatposter.ui.ChatPosterApp
+import org.jetbrains.skia.Image
 import java.awt.FileDialog
 import java.awt.Frame
 
@@ -22,12 +26,23 @@ fun main() = application {
     val bridge = DesktopGoBridge()
     val syncStorage = DesktopSyncStorage()
 
+    val windowIcon = remember {
+        runCatching {
+            val bytes = Thread.currentThread().contextClassLoader
+                ?.getResourceAsStream("app_icon.png")
+                ?.readBytes()
+                ?: return@runCatching null
+            BitmapPainter(Image.makeFromEncoded(bytes).toComposeImageBitmap())
+        }.getOrNull()
+    }
+
     Window(
         onCloseRequest = {
             bridge.shutdown()
             exitApplication()
         },
         title = "Chat Poster",
+        icon = windowIcon,
         state = rememberWindowState(width = 960.dp, height = 720.dp),
     ) {
         ChatPosterApp(

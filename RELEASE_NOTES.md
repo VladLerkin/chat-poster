@@ -4,7 +4,11 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (December 2026)
 
-**v1.0.7** (2026-12-10) — Current release
+**v1.0.8** (2026-12-10) — Current release
+
+* **Custom App Icon (All Platforms):** Added the origami messenger dove app icon across Android (adaptive icon + all `mipmap-*` densities in `AndroidManifest.xml`), macOS (`.icns`), Windows (`.ico`), Linux (`.png`), and the Desktop window icon (`app_icon.png`).
+
+**v1.0.7** (2026-12-10)
 
 * **Quick Emoji Picker & Cursor-Aware Formatting:** Added a toggleable **«😊 Эмодзи»** panel in the Post Composer with curated gestures (👋 🙏 🙌 👏 👍), smileys (😊 😄 🥰 🤗), flowers (🌸 🌷 🌹 💐), and celebration emojis (❤️ 🎉 🎂 ✨), and switched the editor to `TextFieldValue` so emojis and Markdown shortcuts (`Ж`, `К`, `З`, `Ссылка`) insert at the cursor position or wrap selected text.
 

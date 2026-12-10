@@ -108,11 +108,17 @@ compose.desktop {
             macOS {
                 bundleID = "com.chatposter.desktop"
                 dockName = "ChatPoster"
+                iconFile.set(project.file("icons/icon.icns"))
             }
 
             windows {
                 menuGroup = "ChatPoster"
                 upgradeUuid = "8f4b2c1e-7a9d-4e3b-9c5f-1a2b3c4d5e6f"
+                iconFile.set(project.file("icons/icon.ico"))
+            }
+
+            linux {
+                iconFile.set(project.file("icons/icon.png"))
             }
         }
     }
