@@ -4,7 +4,11 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (December 2026)
 
-**v1.0.12** (2026-12-10) — Current release
+**v1.0.13** (2026-12-10) — Current release
+
+* **Android Play Protect-Friendly Updates:** Removed `REQUEST_INSTALL_PACKAGES` permission and in-app APK downloading on Android; tapping **«Скачать обновление»** now opens the direct `.apk` link (or GitHub Release page) in the system browser while keeping automatic update checks, the top-bar version chip, release notes dialog, and full in-app Desktop installers (macOS/Windows/Linux).
+
+**v1.0.12** (2026-12-10)
 
 * **In-App GitHub Releases Auto-Updater (Desktop & Android):** Added `AppUpdateManager` checking GitHub Releases (`releases/latest`) on startup and manually from the **Connections** tab, with a top-bar update chip, release notes dialog, and download progress bar. Includes platform-native installers for macOS (`.dmg` download & open), Windows (`.msi` passive install via `msiexec`), Linux (`.deb` download & open), and Android (`.apk` download & install via `FileProvider` + `REQUEST_INSTALL_PACKAGES`).
 * **Dependency Updates:** Upgraded Kotlin to `2.5.0` and `github.com/coder/websocket` to `v1.8.16`.
