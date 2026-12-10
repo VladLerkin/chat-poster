@@ -4,7 +4,12 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (December 2026)
 
-**v1.0.8** (2026-12-10) — Current release
+**v1.0.9** (2026-12-10) — Current release
+
+* **Modern Android Photo Picker:** Switched media selection on Android from `OpenMultipleDocuments` (legacy file browser) to `PickMultipleVisualMedia` (`ImageAndVideo`), showing the unified Camera + Gallery timeline with real video thumbnails and MIME-based extension handling.
+* **Android Share Target (`ACTION_SEND` & `ACTION_SEND_MULTIPLE`):** Registered Chat Poster in the Android system Share sheet for photos, videos, mixed media batches, and text (with `singleTop` + `onNewIntent` handling), automatically attaching shared items to the Post Composer and preserving composer drafts across tab switches.
+
+**v1.0.8** (2026-12-10)
 
 * **Custom App Icon (All Platforms):** Added the origami messenger dove app icon across Android (adaptive icon + all `mipmap-*` densities in `AndroidManifest.xml`), macOS (`.icns`), Windows (`.ico`), Linux (`.png`), and the Desktop window icon (`app_icon.png`).
 

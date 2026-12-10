@@ -4,12 +4,18 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.util.Base64
+import android.webkit.MimeTypeMap
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import com.chatposter.android.AndroidContactsImporter
 import com.chatposter.bridge.AndroidGoBridge
@@ -29,10 +35,14 @@ class MainActivity : ComponentActivity() {
     private var pendingContactsCallback: ((Result<Int>) -> Unit)? = null
     private var pendingSyncUriCallback: ((Result<String>) -> Unit)? = null
 
+    private var incomingSharedMedia by mutableStateOf<List<MediaAttachment>>(emptyList())
+    private var incomingSharedText by mutableStateOf<String?>(null)
+
     private val prefs by lazy { getSharedPreferences("chat_poster_prefs", MODE_PRIVATE) }
 
+    // Modern Android Photo Picker: shows unified Camera + Gallery timeline with real video thumbnails
     private val pickMediaLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenMultipleDocuments(),
+        ActivityResultContracts.PickMultipleVisualMedia(),
     ) { uris: List<Uri> ->
         val attachments = uris.mapNotNull { copyUriToCache(it) }
         pendingMediaCallback?.invoke(attachments)
@@ -117,6 +127,8 @@ class MainActivity : ComponentActivity() {
         val driver = DatabaseDriverFactory(applicationContext).createDriver()
         repository = ChatPosterRepository(ChatPosterDatabase(driver))
 
+        handleShareIntent(intent)
+
         setContent {
             ChatPosterApp(
                 repository = repository,
@@ -124,7 +136,9 @@ class MainActivity : ComponentActivity() {
                 syncStorage = androidSyncStorage,
                 onPickMediaAsync = { onPicked ->
                     pendingMediaCallback = onPicked
-                    pickMediaLauncher.launch(arrayOf("image/*", "video/*"))
+                    pickMediaLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
+                    )
                 },
                 onImportDeviceContacts = { onResult ->
                     val granted = checkSelfPermission(Manifest.permission.READ_CONTACTS) ==
@@ -139,9 +153,73 @@ class MainActivity : ComponentActivity() {
                 onShareQrPng = { base64Png, label ->
                     shareQrPng(base64Png, label)
                 },
+                incomingSharedMedia = incomingSharedMedia,
+                incomingSharedText = incomingSharedText,
+                onIncomingShareConsumed = {
+                    incomingSharedMedia = emptyList()
+                    incomingSharedText = null
+                },
             )
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShareIntent(intent)
+    }
+
+    private fun handleShareIntent(intent: Intent?) {
+        if (intent == null) return
+        when (intent.action) {
+            Intent.ACTION_SEND -> {
+                val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }
+                val streamUri = getParcelableUri(intent, Intent.EXTRA_STREAM)
+                    ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+                val attachment = streamUri?.let { copyUriToCache(it) }
+                if (attachment != null) {
+                    incomingSharedMedia = incomingSharedMedia + attachment
+                }
+                if (sharedText != null) {
+                    incomingSharedText = sharedText
+                }
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }
+                val uris = getParcelableUriList(intent, Intent.EXTRA_STREAM).ifEmpty {
+                    buildList {
+                        val clip = intent.clipData ?: return@buildList
+                        for (i in 0 until clip.itemCount) {
+                            clip.getItemAt(i).uri?.let { add(it) }
+                        }
+                    }
+                }
+                val attachments = uris.mapNotNull { copyUriToCache(it) }
+                if (attachments.isNotEmpty()) {
+                    incomingSharedMedia = incomingSharedMedia + attachments
+                }
+                if (sharedText != null) {
+                    incomingSharedText = sharedText
+                }
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun getParcelableUri(intent: Intent, key: String): Uri? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(key, Uri::class.java)
+        } else {
+            intent.getParcelableExtra(key)
+        }
+
+    @Suppress("DEPRECATION")
+    private fun getParcelableUriList(intent: Intent, key: String): List<Uri> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableArrayListExtra(key, Uri::class.java).orEmpty()
+        } else {
+            intent.getParcelableArrayListExtra<Uri>(key).orEmpty()
+        }
 
     private fun shareQrPng(base64Png: String, label: String) {
         runCatching {
@@ -162,7 +240,14 @@ class MainActivity : ComponentActivity() {
 
     private fun copyUriToCache(uri: Uri): MediaAttachment? = runCatching {
         val mime = contentResolver.getType(uri).orEmpty()
-        val fileName = resolveFileName(uri) ?: "media_${System.currentTimeMillis()}"
+        val rawName = resolveFileName(uri) ?: "media_${System.currentTimeMillis()}"
+        val fileName = if (rawName.contains('.')) {
+            rawName
+        } else {
+            val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+                ?: if (mime.startsWith("video/")) "mp4" else "jpg"
+            "$rawName.$ext"
+        }
         val cacheDir = File(cacheDir, "picked_media").apply { mkdirs() }
         val target = File(cacheDir, "${System.currentTimeMillis()}_$fileName")
         contentResolver.openInputStream(uri)?.use { input ->

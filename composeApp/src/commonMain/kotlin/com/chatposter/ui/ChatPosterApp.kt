@@ -123,12 +123,32 @@ fun ChatPosterApp(
     onPickMediaAsync: (((List<MediaAttachment>) -> Unit) -> Unit)? = null,
     onImportDeviceContacts: (((Result<Int>) -> Unit) -> Unit)? = null,
     onShareQrPng: ((base64Png: String, label: String) -> Unit)? = null,
+    incomingSharedMedia: List<MediaAttachment> = emptyList(),
+    incomingSharedText: String? = null,
+    onIncomingShareConsumed: () -> Unit = {},
 ) {
     var activeTab by remember { mutableStateOf(AppTab.COMPOSER) }
     var preselectedGroupIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var postField by remember { mutableStateOf(TextFieldValue("")) }
+    var attachments by remember { mutableStateOf<List<MediaAttachment>>(emptyList()) }
     var groups by remember { mutableStateOf<List<AudienceGroup>>(emptyList()) }
     var profiles by remember { mutableStateOf<List<PreferenceProfile>>(emptyList()) }
     var recipients by remember { mutableStateOf<List<Recipient>>(emptyList()) }
+
+    LaunchedEffect(incomingSharedMedia, incomingSharedText) {
+        if (incomingSharedMedia.isNotEmpty() || !incomingSharedText.isNullOrBlank()) {
+            if (incomingSharedMedia.isNotEmpty()) {
+                attachments = (attachments + incomingSharedMedia).distinctBy { it.localPath }
+            }
+            if (!incomingSharedText.isNullOrBlank()) {
+                val cur = postField.text
+                val combined = if (cur.isBlank()) incomingSharedText else "$cur\n$incomingSharedText"
+                postField = TextFieldValue(combined, TextRange(combined.length))
+            }
+            activeTab = AppTab.COMPOSER
+            onIncomingShareConsumed()
+        }
+    }
 
     fun reloadData() {
         groups = repository.getAudienceGroups()
@@ -196,6 +216,10 @@ fun ChatPosterApp(
                         profiles = profiles,
                         selectedGroupIds = preselectedGroupIds,
                         onSelectedGroupIdsChange = { preselectedGroupIds = it },
+                        postField = postField,
+                        onPostFieldChange = { postField = it },
+                        attachments = attachments,
+                        onAttachmentsChange = { attachments = it },
                         bridge = bridge,
                         repository = repository,
                         onPickMedia = onPickMedia,
@@ -291,16 +315,18 @@ private fun ComposerScreen(
     profiles: List<PreferenceProfile>,
     selectedGroupIds: Set<String>,
     onSelectedGroupIdsChange: (Set<String>) -> Unit,
+    postField: TextFieldValue,
+    onPostFieldChange: (TextFieldValue) -> Unit,
+    attachments: List<MediaAttachment>,
+    onAttachmentsChange: (List<MediaAttachment>) -> Unit,
     bridge: MessengerBridge,
     repository: ChatPosterRepository,
     onPickMedia: () -> List<MediaAttachment>,
     onPickMediaAsync: (((List<MediaAttachment>) -> Unit) -> Unit)?,
 ) {
     val scope = rememberCoroutineScope()
-    var postField by remember { mutableStateOf(TextFieldValue("")) }
     val postText = postField.text
     var showEmojiPicker by remember { mutableStateOf(false) }
-    var attachments by remember { mutableStateOf<List<MediaAttachment>>(emptyList()) }
     var previewPlatformIndex by remember { mutableStateOf(0) }
     var sendProgress by remember { mutableStateOf<SendBatchProgress?>(null) }
     var showConfirmSendDialog by remember { mutableStateOf(false) }
@@ -312,7 +338,7 @@ private fun ComposerScreen(
         val end = postField.selection.max.coerceIn(0, text.length)
         val updated = text.substring(0, start) + snippet + text.substring(end)
         val newCursor = start + snippet.length
-        postField = TextFieldValue(updated, TextRange(newCursor))
+        onPostFieldChange(TextFieldValue(updated, TextRange(newCursor)))
     }
 
     fun wrapSelection(prefix: String, suffix: String, placeholder: String) {
@@ -323,7 +349,7 @@ private fun ComposerScreen(
         val snippet = "$prefix$inner$suffix"
         val updated = text.substring(0, start) + snippet + text.substring(end)
         val newCursor = start + snippet.length
-        postField = TextFieldValue(updated, TextRange(newCursor))
+        onPostFieldChange(TextFieldValue(updated, TextRange(newCursor)))
     }
 
     val profilesById = remember(profiles) { profiles.associateBy { it.id } }
@@ -470,7 +496,7 @@ private fun ComposerScreen(
 
         OutlinedTextField(
             value = postField,
-            onValueChange = { postField = it },
+            onValueChange = onPostFieldChange,
             enabled = !isSending,
             label = { Text("Текст сообщения") },
             minLines = 4,
@@ -488,13 +514,13 @@ private fun ComposerScreen(
                     if (onPickMediaAsync != null) {
                         onPickMediaAsync { picked ->
                             if (picked.isNotEmpty()) {
-                                attachments = (attachments + picked).distinctBy { it.localPath }
+                                onAttachmentsChange((attachments + picked).distinctBy { it.localPath })
                             }
                         }
                     } else {
                         val picked = onPickMedia()
                         if (picked.isNotEmpty()) {
-                            attachments = (attachments + picked).distinctBy { it.localPath }
+                            onAttachmentsChange((attachments + picked).distinctBy { it.localPath })
                         }
                     }
                 },
@@ -530,7 +556,7 @@ private fun ComposerScreen(
                             }
                         },
                         onRemove = {
-                            attachments = attachments.filterNot { it.localPath == att.localPath }
+                            onAttachmentsChange(attachments.filterNot { it.localPath == att.localPath })
                         },
                     )
                 }
@@ -641,7 +667,7 @@ private fun ComposerScreen(
             attachment = att,
             canRemove = !isSending,
             onRemove = {
-                attachments = attachments.filterNot { it.localPath == att.localPath }
+                onAttachmentsChange(attachments.filterNot { it.localPath == att.localPath })
                 previewAttachment = null
             },
             onDismiss = { previewAttachment = null },
