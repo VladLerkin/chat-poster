@@ -844,7 +844,8 @@ private fun GroupsScreen(
             OutlinedTextField(
                 value = newGroupName,
                 onValueChange = { newGroupName = it },
-                label = { Text("Новая группа рассылки (напр. Друзья)") },
+                label = { Text("Новая группа") },
+                placeholder = { Text("Напр. Друзья") },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
             )
@@ -893,28 +894,43 @@ private fun GroupsScreen(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(
-                            text = "«${grp.name}» · участников: ${groupMembers.size}",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "«${grp.name}» · участников: ${groupMembers.size}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(onClick = { groupPendingDelete = grp }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Удалить группу")
+                            }
+                        }
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             Button(onClick = { onComposeForGroup(grp.id) }) {
                                 Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null)
                                 Spacer(Modifier.width(6.dp))
-                                Text("Написать пост")
+                                Text("Написать пост", maxLines = 1)
                             }
                             OutlinedButton(onClick = { manageMembersGroup = grp }) {
                                 Icon(Icons.Default.PersonAdd, contentDescription = null)
                                 Spacer(Modifier.width(6.dp))
-                                Text("Участники")
+                                Text("Участники", maxLines = 1)
                             }
                             OutlinedButton(onClick = {
                                 scope.launch {
@@ -943,10 +959,7 @@ private fun GroupsScreen(
                             }) {
                                 Icon(Icons.Default.PhoneAndroid, contentDescription = null)
                                 Spacer(Modifier.width(4.dp))
-                                Text("Проверить MAX")
-                            }
-                            IconButton(onClick = { groupPendingDelete = grp }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Удалить группу")
+                                Text("Проверить MAX", maxLines = 1)
                             }
                         }
                     }

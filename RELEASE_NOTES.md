@@ -4,7 +4,11 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (December 2026)
 
-**v1.0.5** (2026-12-10) — Current release
+**v1.0.6** (2026-12-10) — Current release
+
+* **Groups Mobile Layout Fix:** Changed the selected group card header from a horizontal `Row` to a vertical `Column` (group title + delete icon on top, full-width wrapping `FlowRow` of action buttons below with `maxLines = 1`) and shortened the new group input label so long group names never squash action buttons on narrow mobile screens.
+
+**v1.0.5** (2026-12-10)
 
 * **Android Foreground Keep-Alive Service (`BridgeKeepAliveService`):** Added a lightweight `dataSync` Foreground Service while Chat Poster is running on Android so Android/HyperOS does not freeze `libmessenger_bridge.so` and its active WebSockets when switching to WhatsApp/MAX during device pairing or while sending broadcasts.
 * **Share QR Code on Android (MAX & WhatsApp):** Added a one-tap **«Поделиться QR-кодом»** button (`FileProvider` + `Intent.ACTION_SEND`) for MAX and WhatsApp QR codes so mobile users can send the QR image to a second screen (e.g. Telegram Saved Messages on Mac) and scan it, and removed the MAX SMS form (`opcode 17`) blocked by MAX's anti-bot check.
