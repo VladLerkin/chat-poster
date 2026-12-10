@@ -14,6 +14,8 @@ import com.chatposter.db.DatabaseDriverFactory
 import com.chatposter.domain.MediaAttachment
 import com.chatposter.sync.DesktopSyncStorage
 import com.chatposter.ui.ChatPosterApp
+import com.chatposter.update.AppUpdateManager
+import com.chatposter.update.DesktopAppUpdateInstaller
 import org.jetbrains.skia.Image
 import java.awt.FileDialog
 import java.awt.Frame
@@ -25,6 +27,17 @@ fun main() = application {
     val repository = ChatPosterRepository(ChatPosterDatabase(driver))
     val bridge = DesktopGoBridge()
     val syncStorage = DesktopSyncStorage()
+    val appVersion = remember { System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } }
+    val updateManager = remember {
+        AppUpdateManager(
+            installer = DesktopAppUpdateInstaller(
+                onRequestAppExit = {
+                    bridge.shutdown()
+                    exitApplication()
+                },
+            ),
+        )
+    }
 
     val windowIcon = remember {
         runCatching {
@@ -49,6 +62,8 @@ fun main() = application {
             repository = repository,
             bridge = bridge,
             syncStorage = syncStorage,
+            updateManager = updateManager,
+            appVersion = appVersion,
             onPickMedia = { pickDesktopMediaFiles() },
         )
     }

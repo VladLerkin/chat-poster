@@ -25,6 +25,8 @@ import com.chatposter.db.DatabaseDriverFactory
 import com.chatposter.domain.MediaAttachment
 import com.chatposter.sync.SyncFileStorage
 import com.chatposter.ui.ChatPosterApp
+import com.chatposter.update.AndroidAppUpdateInstaller
+import com.chatposter.update.AppUpdateManager
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -126,6 +128,10 @@ class MainActivity : ComponentActivity() {
         bridge = AndroidGoBridge(applicationContext)
         val driver = DatabaseDriverFactory(applicationContext).createDriver()
         repository = ChatPosterRepository(ChatPosterDatabase(driver))
+        val updateManager = AppUpdateManager(AndroidAppUpdateInstaller(applicationContext))
+        val appVersion = runCatching {
+            packageManager.getPackageInfo(packageName, 0).versionName
+        }.getOrNull()
 
         handleShareIntent(intent)
 
@@ -134,6 +140,8 @@ class MainActivity : ComponentActivity() {
                 repository = repository,
                 bridge = bridge,
                 syncStorage = androidSyncStorage,
+                updateManager = updateManager,
+                appVersion = appVersion,
                 onPickMediaAsync = { onPicked ->
                     pendingMediaCallback = onPicked
                     pickMediaLauncher.launch(

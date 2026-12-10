@@ -103,6 +103,9 @@ import com.chatposter.domain.SendItemStatus
 import com.chatposter.domain.SendQueueRunner
 import com.chatposter.sync.SyncCoordinator
 import com.chatposter.sync.SyncFileStorage
+import com.chatposter.update.AppUpdateInfo
+import com.chatposter.update.AppUpdateManager
+import com.chatposter.update.UpdateState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -119,6 +122,8 @@ fun ChatPosterApp(
     repository: ChatPosterRepository,
     bridge: MessengerBridge,
     syncStorage: SyncFileStorage? = null,
+    updateManager: AppUpdateManager? = null,
+    appVersion: String? = null,
     onPickMedia: () -> List<MediaAttachment> = { emptyList() },
     onPickMediaAsync: (((List<MediaAttachment>) -> Unit) -> Unit)? = null,
     onImportDeviceContacts: (((Result<Int>) -> Unit) -> Unit)? = null,
@@ -127,6 +132,7 @@ fun ChatPosterApp(
     incomingSharedText: String? = null,
     onIncomingShareConsumed: () -> Unit = {},
 ) {
+    val appScope = rememberCoroutineScope()
     var activeTab by remember { mutableStateOf(AppTab.COMPOSER) }
     var preselectedGroupIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var postField by remember { mutableStateOf(TextFieldValue("")) }
@@ -134,6 +140,9 @@ fun ChatPosterApp(
     var groups by remember { mutableStateOf<List<AudienceGroup>>(emptyList()) }
     var profiles by remember { mutableStateOf<List<PreferenceProfile>>(emptyList()) }
     var recipients by remember { mutableStateOf<List<Recipient>>(emptyList()) }
+    var currentVersion by remember(appVersion) { mutableStateOf(appVersion.orEmpty()) }
+    var updateState by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(incomingSharedMedia, incomingSharedText) {
         if (incomingSharedMedia.isNotEmpty() || !incomingSharedText.isNullOrBlank()) {
@@ -156,11 +165,55 @@ fun ChatPosterApp(
         recipients = repository.getRecipients()
     }
 
+    fun checkForUpdates(manual: Boolean) {
+        val manager = updateManager ?: return
+        appScope.launch {
+            if (manual) updateState = UpdateState.Checking
+            val version = currentVersion.ifBlank {
+                bridge.getStatus().getOrNull()?.engineVersion.orEmpty().also {
+                    if (it.isNotBlank()) currentVersion = it
+                }
+            }
+            manager.checkForUpdate(version)
+                .onSuccess { info ->
+                    if (info != null) {
+                        updateState = UpdateState.Available(info)
+                        if (manual) showUpdateDialog = true
+                    } else if (manual) {
+                        updateState = UpdateState.UpToDate(version)
+                    }
+                }
+                .onFailure { err ->
+                    if (manual) {
+                        updateState = UpdateState.Error(err.message ?: "Ошибка проверки обновлений")
+                    }
+                }
+        }
+    }
+
+    fun startUpdateInstall(info: AppUpdateInfo) {
+        val manager = updateManager ?: return
+        appScope.launch {
+            updateState = UpdateState.Downloading(info, progress = null)
+            manager.downloadAndInstall(info) { progress ->
+                updateState = UpdateState.Downloading(info, progress = progress)
+            }.onSuccess { msg ->
+                updateState = UpdateState.ReadyToInstall(info, msg)
+            }.onFailure { err ->
+                updateState = UpdateState.Error(err.message ?: "Ошибка установки обновления", info = info)
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         repository.ensureDefaultData()
         reloadData()
         // Warm up Go bridge immediately on startup so WhatsApp/Telegram auto-reconnect in background
-        bridge.getStatus()
+        val engineStatus = bridge.getStatus().getOrNull()
+        if (currentVersion.isBlank() && !engineStatus?.engineVersion.isNullOrBlank()) {
+            currentVersion = engineStatus.engineVersion
+        }
+        checkForUpdates(manual = false)
     }
 
     MaterialTheme {
@@ -172,6 +225,36 @@ fun ChatPosterApp(
                             text = "Chat Poster",
                             fontWeight = FontWeight.SemiBold,
                         )
+                    },
+                    actions = {
+                        val availableInfo = when (val st = updateState) {
+                            is UpdateState.Available -> st.info
+                            is UpdateState.Downloading -> st.info
+                            is UpdateState.ReadyToInstall -> st.info
+                            is UpdateState.Error -> st.info
+                            else -> null
+                        }
+                        if (availableInfo != null) {
+                            val label = when (val st = updateState) {
+                                is UpdateState.Downloading -> {
+                                    val pct = st.progress?.let { " ${(it * 100).toInt()}%" }.orEmpty()
+                                    "Загрузка$pct"
+                                }
+                                else -> "v${availableInfo.version}"
+                            }
+                            AssistChip(
+                                onClick = { showUpdateDialog = true },
+                                label = { Text(label) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Default.CloudDownload,
+                                        contentDescription = "Доступно обновление",
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                                modifier = Modifier.padding(end = 8.dp),
+                            )
+                        }
                     },
                 )
             },
@@ -293,11 +376,144 @@ fun ChatPosterApp(
                         syncStorage = syncStorage,
                         onDataSynced = { reloadData() },
                         onShareQrPng = onShareQrPng,
+                        updateState = updateState,
+                        canCheckUpdates = updateManager != null,
+                        onCheckUpdates = { checkForUpdates(manual = true) },
+                        onOpenUpdateDialog = { showUpdateDialog = true },
                     )
                 }
             }
         }
+
+        if (showUpdateDialog && updateManager != null) {
+            AppUpdateDialog(
+                currentVersion = currentVersion,
+                updateState = updateState,
+                installButtonLabel = updateManager.installer.installButtonLabel,
+                onInstall = { info -> startUpdateInstall(info) },
+                onDismiss = { showUpdateDialog = false },
+            )
+        }
     }
+}
+
+@Composable
+private fun AppUpdateDialog(
+    currentVersion: String,
+    updateState: UpdateState,
+    installButtonLabel: String,
+    onInstall: (AppUpdateInfo) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val uriHandler = LocalUriHandler.current
+    val info = when (updateState) {
+        is UpdateState.Available -> updateState.info
+        is UpdateState.Downloading -> updateState.info
+        is UpdateState.ReadyToInstall -> updateState.info
+        is UpdateState.Error -> updateState.info
+        else -> null
+    } ?: return
+
+    val isDownloading = updateState is UpdateState.Downloading
+    val assetSizeLabel = info.asset?.sizeBytes?.takeIf { it > 0L }?.let { bytes ->
+        val tenths = (bytes * 10L) / (1024L * 1024L)
+        " (${tenths / 10}.${tenths % 10} МБ)"
+    }.orEmpty()
+
+    AlertDialog(
+        onDismissRequest = { if (!isDownloading) onDismiss() },
+        title = { Text("Доступно обновление v${info.version}") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (currentVersion.isNotBlank()) {
+                    Text(
+                        "Текущая версия: v$currentVersion → Новая: v${info.version}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                info.asset?.let { asset ->
+                    Text(
+                        "Файл: ${asset.name}$assetSizeLabel",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (info.releaseNotes.isNotBlank()) {
+                    HorizontalDivider()
+                    Text(
+                        info.releaseNotes,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                when (updateState) {
+                    is UpdateState.Downloading -> {
+                        val p = updateState.progress
+                        if (p != null) {
+                            LinearProgressIndicator(
+                                progress = { p },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Text(
+                                "Скачивание: ${(p * 100).toInt()}%",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        } else {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            Text("Скачивание...", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    is UpdateState.ReadyToInstall -> {
+                        Text(
+                            updateState.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+
+                    is UpdateState.Error -> {
+                        Text(
+                            updateState.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+
+                    else -> Unit
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onInstall(info) },
+                enabled = !isDownloading,
+            ) {
+                Text(if (isDownloading) "Загрузка..." else installButtonLabel)
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(
+                    onClick = { try { uriHandler.openUri(info.releaseUrl) } catch (_: Throwable) {} },
+                    enabled = !isDownloading,
+                ) {
+                    Text("GitHub")
+                }
+                TextButton(
+                    onClick = onDismiss,
+                    enabled = !isDownloading,
+                ) {
+                    Text("Позже")
+                }
+            }
+        },
+    )
 }
 
 private val quickEmojiGroups: List<Pair<String, List<String>>> = listOf(
@@ -1778,6 +1994,10 @@ private fun ConnectionsScreen(
     syncStorage: SyncFileStorage?,
     onDataSynced: () -> Unit,
     onShareQrPng: ((base64Png: String, label: String) -> Unit)? = null,
+    updateState: UpdateState = UpdateState.Idle,
+    canCheckUpdates: Boolean = false,
+    onCheckUpdates: () -> Unit = {},
+    onOpenUpdateDialog: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     @Suppress("DEPRECATION")
@@ -1851,12 +2071,53 @@ private fun ConnectionsScreen(
             }
         }
 
-        status?.let {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
-                "Go-движок: v${it.engineVersion}",
+                status?.let { "Go-движок: v${it.engineVersion}" } ?: "",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (canCheckUpdates) {
+                val hasUpdate = updateState is UpdateState.Available ||
+                    updateState is UpdateState.Downloading ||
+                    updateState is UpdateState.ReadyToInstall
+                TextButton(
+                    onClick = { if (hasUpdate) onOpenUpdateDialog() else onCheckUpdates() },
+                    enabled = updateState !is UpdateState.Checking,
+                ) {
+                    Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        when (updateState) {
+                            is UpdateState.Checking -> "Проверка..."
+                            is UpdateState.Available -> "Обновить до v${updateState.info.version}"
+                            is UpdateState.Downloading -> "Загрузка..."
+                            is UpdateState.ReadyToInstall -> "Установить v${updateState.info.version}"
+                            else -> "Проверить обновления"
+                        },
+                    )
+                }
+            }
+        }
+
+        when (updateState) {
+            is UpdateState.UpToDate -> Text(
+                "Установлена последняя версия (v${updateState.currentVersion})",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            is UpdateState.Error -> if (updateState.info == null) {
+                Text(
+                    "Обновления: ${updateState.message}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            else -> Unit
         }
 
         errorText?.let { err ->
