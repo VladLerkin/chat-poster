@@ -6,9 +6,11 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import com.chatposter.android.AndroidContactsImporter
 import com.chatposter.bridge.AndroidGoBridge
 import com.chatposter.db.ChatPosterDatabase
@@ -110,6 +112,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        BridgeKeepAliveService.start(applicationContext)
         bridge = AndroidGoBridge(applicationContext)
         val driver = DatabaseDriverFactory(applicationContext).createDriver()
         repository = ChatPosterRepository(ChatPosterDatabase(driver))
@@ -133,7 +136,27 @@ class MainActivity : ComponentActivity() {
                         contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
                     }
                 },
+                onShareQrPng = { base64Png, label ->
+                    shareQrPng(base64Png, label)
+                },
             )
+        }
+    }
+
+    private fun shareQrPng(base64Png: String, label: String) {
+        runCatching {
+            val bytes = Base64.decode(base64Png, Base64.DEFAULT)
+            val dir = File(cacheDir, "shared_qr").apply { mkdirs() }
+            val safeName = label.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_')
+            val file = File(dir, "${safeName.ifEmpty { "qr" }}.png")
+            file.writeBytes(bytes)
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(intent, "Отправить QR-код ($label)"))
         }
     }
 
@@ -162,6 +185,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         bridge.shutdown()
+        BridgeKeepAliveService.stop(applicationContext)
         super.onDestroy()
     }
 

@@ -4,7 +4,12 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (December 2026)
 
-**v1.0.4** (2026-12-10) — Current release
+**v1.0.5** (2026-12-10) — Current release
+
+* **Android Foreground Keep-Alive Service (`BridgeKeepAliveService`):** Added a lightweight `dataSync` Foreground Service while Chat Poster is running on Android so Android/HyperOS does not freeze `libmessenger_bridge.so` and its active WebSockets when switching to WhatsApp/MAX during device pairing or while sending broadcasts.
+* **Share QR Code on Android (MAX & WhatsApp):** Added a one-tap **«Поделиться QR-кодом»** button (`FileProvider` + `Intent.ACTION_SEND`) for MAX and WhatsApp QR codes so mobile users can send the QR image to a second screen (e.g. Telegram Saved Messages on Mac) and scan it, and removed the MAX SMS form (`opcode 17`) blocked by MAX's anti-bot check.
+
+**v1.0.4** (2026-12-10)
 
 * **WhatsApp Pairing Code Fix:** Changed `PairPhone` client display name from `"Chrome (Android)"` to `"Chrome (Linux)"` (required by WhatsApp's linked-device validation), force-reset stale unauthenticated WebSockets before requesting a fresh pairing code, and copy the 8-character code without hyphens for clean clipboard pasting.
 * **MAX Phone + SMS Login UI:** Added phone number + SMS code login fields (`Получить SMS-код` / `Подтвердить код MAX`) directly in the MAX card so Android users can log in without a second device or camera, alongside the QR code option for desktop.
