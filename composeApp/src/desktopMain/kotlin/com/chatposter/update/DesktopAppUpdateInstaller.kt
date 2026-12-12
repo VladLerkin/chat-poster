@@ -1,5 +1,6 @@
 package com.chatposter.update
 
+import com.chatposter.i18n.AppLocalization
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.awt.Desktop
@@ -38,9 +39,9 @@ class DesktopAppUpdateInstaller(
 
     override val installButtonLabel: String
         get() = when (currentOs) {
-            DesktopOs.MACOS -> "Скачать и открыть .dmg"
-            DesktopOs.WINDOWS -> "Скачать и установить"
-            DesktopOs.LINUX -> "Скачать .deb"
+            DesktopOs.MACOS -> AppLocalization.strings.updateDownloadAndOpenDmg
+            DesktopOs.WINDOWS -> AppLocalization.strings.updateDownloadAndInstall
+            DesktopOs.LINUX -> AppLocalization.strings.updateDownloadDeb
         }
 
     override suspend fun fetchLatestReleaseJson(apiUrl: String): Result<String> =
@@ -50,7 +51,7 @@ class DesktopAppUpdateInstaller(
                 try {
                     val code = conn.responseCode
                     if (code !in 200..299) {
-                        error("GitHub API вернул HTTP $code")
+                        error(AppLocalization.strings.updateGitHubHttpError(code))
                     }
                     conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                 } finally {
@@ -64,10 +65,11 @@ class DesktopAppUpdateInstaller(
         onProgress: (Float?) -> Unit,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
+            val s = AppLocalization.strings
             val asset = info.asset
                 ?: run {
                     openUrl(info.releaseUrl)
-                    return@runCatching "Файл для $platformLabel не найден в релизе. Открыта страница GitHub Releases."
+                    return@runCatching s.updateAssetNotFound(platformLabel)
                 }
 
             val updatesDir = File(System.getProperty("user.home"), ".chat-poster/updates").apply { mkdirs() }
@@ -89,13 +91,13 @@ class DesktopAppUpdateInstaller(
             when (currentOs) {
                 DesktopOs.MACOS -> {
                     ProcessBuilder("open", targetFile.absolutePath).start()
-                    "Образ ${targetFile.name} открыт. Перетащите ChatPoster в папку Applications."
+                    s.updateMacOpened(targetFile.name)
                 }
 
                 DesktopOs.WINDOWS -> {
                     ProcessBuilder("msiexec", "/i", targetFile.absolutePath, "/passive").start()
                     onRequestAppExit()
-                    "Запущен установщик ${targetFile.name}. Приложение закроется для обновления."
+                    s.updateWindowsStarted(targetFile.name)
                 }
 
                 DesktopOs.LINUX -> {
@@ -104,9 +106,9 @@ class DesktopAppUpdateInstaller(
                         true
                     }.getOrDefault(false)
                     if (opened) {
-                        "Пакет ${targetFile.name} скачан и открыт.\nТакже можно установить командой:\nsudo apt install \"${targetFile.absolutePath}\""
+                        s.updateLinuxOpened(targetFile.name, targetFile.absolutePath)
                     } else {
-                        "Пакет сохранён: ${targetFile.absolutePath}\nУстановите командой:\nsudo apt install \"${targetFile.absolutePath}\""
+                        s.updateLinuxSaved(targetFile.absolutePath)
                     }
                 }
             }
@@ -129,7 +131,7 @@ class DesktopAppUpdateInstaller(
         try {
             val code = conn.responseCode
             if (code !in 200..299) {
-                error("Не удалось скачать обновление (HTTP $code)")
+                error(AppLocalization.strings.updateDownloadHttpError(code))
             }
             val totalBytes = conn.contentLengthLong.takeIf { it > 0L } ?: expectedSize.takeIf { it > 0L }
             var downloaded = 0L
@@ -167,12 +169,12 @@ class DesktopAppUpdateInstaller(
             if (code in setOf(301, 302, 303, 307, 308)) {
                 val location = conn.getHeaderField("Location")
                 conn.disconnect()
-                if (location.isNullOrBlank()) error("Пустой редирект при загрузке обновления")
+                if (location.isNullOrBlank()) error(AppLocalization.strings.updateEmptyRedirect)
                 currentUrl = URI(currentUrl).resolve(location).toString()
             } else {
                 return conn
             }
         }
-        error("Слишком много редиректов при загрузке обновления")
+        error(AppLocalization.strings.updateTooManyRedirects)
     }
 }

@@ -12,6 +12,9 @@ import com.chatposter.db.ChatPosterDatabase
 import com.chatposter.db.ChatPosterRepository
 import com.chatposter.db.DatabaseDriverFactory
 import com.chatposter.domain.MediaAttachment
+import com.chatposter.i18n.AppLanguage
+import com.chatposter.i18n.AppLocalization
+import com.chatposter.i18n.detectSystemLanguageTag
 import com.chatposter.sync.DesktopSyncStorage
 import com.chatposter.ui.ChatPosterApp
 import com.chatposter.update.AppUpdateManager
@@ -19,10 +22,30 @@ import com.chatposter.update.DesktopAppUpdateInstaller
 import org.jetbrains.skia.Image
 import java.awt.FileDialog
 import java.awt.Frame
+import java.io.File
 
 private val videoExtensions = setOf("mp4", "mov", "mkv", "avi", "webm", "m4v")
+private val languageConfigFile = File(System.getProperty("user.home"), ".chat-poster/language.txt")
+
+private fun loadDesktopLanguage(): AppLanguage {
+    val saved = runCatching {
+        if (languageConfigFile.exists()) languageConfigFile.readText(Charsets.UTF_8) else null
+    }.getOrNull()
+    return AppLanguage.fromCodeOrNull(saved)
+        ?: AppLanguage.fromSystemLanguageTag(detectSystemLanguageTag())
+}
+
+private fun saveDesktopLanguage(language: AppLanguage) {
+    runCatching {
+        languageConfigFile.parentFile?.mkdirs()
+        languageConfigFile.writeText(language.code, Charsets.UTF_8)
+    }
+}
 
 fun main() = application {
+    val initialLanguage = remember {
+        loadDesktopLanguage().also { AppLocalization.setLanguage(it) }
+    }
     val driver = DatabaseDriverFactory().createDriver()
     val repository = ChatPosterRepository(ChatPosterDatabase(driver))
     val bridge = DesktopGoBridge()
@@ -64,13 +87,15 @@ fun main() = application {
             syncStorage = syncStorage,
             updateManager = updateManager,
             appVersion = appVersion,
+            initialLanguage = initialLanguage,
+            onLanguageChange = { saveDesktopLanguage(it) },
             onPickMedia = { pickDesktopMediaFiles() },
         )
     }
 }
 
 private fun pickDesktopMediaFiles(): List<MediaAttachment> {
-    val dialog = FileDialog(null as Frame?, "Выберите фото или видео", FileDialog.LOAD).apply {
+    val dialog = FileDialog(null as Frame?, AppLocalization.strings.pickMediaDialogTitle, FileDialog.LOAD).apply {
         isMultipleMode = true
         isVisible = true
     }

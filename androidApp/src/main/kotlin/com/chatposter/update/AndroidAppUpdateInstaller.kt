@@ -3,6 +3,7 @@ package com.chatposter.update
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import com.chatposter.i18n.AppLocalization
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
@@ -14,7 +15,8 @@ class AndroidAppUpdateInstaller(
 
     override val platformLabel: String = "Android"
     override val targetAssetExtensions: List<String> = listOf(".apk")
-    override val installButtonLabel: String = "Скачать обновление"
+    override val installButtonLabel: String
+        get() = AppLocalization.strings.updateDownloadAndroid
 
     override suspend fun fetchLatestReleaseJson(apiUrl: String): Result<String> =
         withContext(Dispatchers.IO) {
@@ -23,7 +25,7 @@ class AndroidAppUpdateInstaller(
                 try {
                     val code = conn.responseCode
                     if (code !in 200..299) {
-                        error("GitHub API вернул HTTP $code")
+                        error(AppLocalization.strings.updateGitHubHttpError(code))
                     }
                     conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                 } finally {
@@ -37,6 +39,7 @@ class AndroidAppUpdateInstaller(
         onProgress: (Float?) -> Unit,
     ): Result<String> = withContext(Dispatchers.Main) {
         runCatching {
+            val s = AppLocalization.strings
             val asset = info.asset
             val targetUrl = asset?.downloadUrl?.takeIf { it.isNotBlank() } ?: info.releaseUrl
             val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
@@ -44,9 +47,9 @@ class AndroidAppUpdateInstaller(
             }
             context.startActivity(browserIntent)
             if (asset != null) {
-                "Открыта загрузка ${asset.name} в браузере. После скачивания откройте файл для установки."
+                s.updateAndroidAssetOpened(asset.name)
             } else {
-                "Открыта страница релиза ${info.tagName} в браузере."
+                s.updateAndroidReleaseOpened(info.tagName)
             }
         }
     }
@@ -65,12 +68,12 @@ class AndroidAppUpdateInstaller(
             if (code in setOf(301, 302, 303, 307, 308)) {
                 val location = conn.getHeaderField("Location")
                 conn.disconnect()
-                if (location.isNullOrBlank()) error("Пустой редирект при обращении к GitHub")
+                if (location.isNullOrBlank()) error(AppLocalization.strings.updateEmptyRedirect)
                 currentUrl = URI(currentUrl).resolve(location).toString()
             } else {
                 return conn
             }
         }
-        error("Слишком много редиректов при обращении к GitHub")
+        error(AppLocalization.strings.updateTooManyRedirects)
     }
 }

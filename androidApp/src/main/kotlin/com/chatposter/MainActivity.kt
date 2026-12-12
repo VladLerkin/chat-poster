@@ -23,6 +23,9 @@ import com.chatposter.db.ChatPosterDatabase
 import com.chatposter.db.ChatPosterRepository
 import com.chatposter.db.DatabaseDriverFactory
 import com.chatposter.domain.MediaAttachment
+import com.chatposter.i18n.AppLanguage
+import com.chatposter.i18n.AppLocalization
+import com.chatposter.i18n.detectSystemLanguageTag
 import com.chatposter.sync.SyncFileStorage
 import com.chatposter.ui.ChatPosterApp
 import com.chatposter.update.AndroidAppUpdateInstaller
@@ -60,7 +63,7 @@ class MainActivity : ComponentActivity() {
         if (granted) {
             cb(runCatching { AndroidContactsImporter.importFromAddressBook(this, repository) })
         } else {
-            cb(Result.failure(SecurityException("Нет разрешения на чтение контактов")))
+            cb(Result.failure(SecurityException(AppLocalization.strings.contactsPermissionDenied)))
         }
     }
 
@@ -111,19 +114,22 @@ class MainActivity : ComponentActivity() {
         }
 
         override fun readJson(): Result<String?> = runCatching {
-            val uri = savedSyncUri() ?: error("Сначала выберите или создайте sync_data.json на Google Диске")
+            val uri = savedSyncUri() ?: error(AppLocalization.strings.syncSelectOrCreateOnDriveFirst)
             contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
         }
 
         override fun writeJson(content: String): Result<Unit> = runCatching {
-            val uri = savedSyncUri() ?: error("Сначала выберите или создайте sync_data.json на Google Диске")
+            val uri = savedSyncUri() ?: error(AppLocalization.strings.syncSelectOrCreateOnDriveFirst)
             contentResolver.openOutputStream(uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use { it.write(content) }
-                ?: error("Не удалось открыть файл для записи")
+                ?: error(AppLocalization.strings.syncCannotOpenForWrite)
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val initialLanguage = AppLanguage.fromCodeOrNull(prefs.getString(KEY_APP_LANGUAGE, null))
+            ?: AppLanguage.fromSystemLanguageTag(detectSystemLanguageTag())
+        AppLocalization.setLanguage(initialLanguage)
         BridgeKeepAliveService.start(applicationContext)
         bridge = AndroidGoBridge(applicationContext)
         val driver = DatabaseDriverFactory(applicationContext).createDriver()
@@ -142,6 +148,10 @@ class MainActivity : ComponentActivity() {
                 syncStorage = androidSyncStorage,
                 updateManager = updateManager,
                 appVersion = appVersion,
+                initialLanguage = initialLanguage,
+                onLanguageChange = { lang ->
+                    prefs.edit().putString(KEY_APP_LANGUAGE, lang.code).apply()
+                },
                 onPickMediaAsync = { onPicked ->
                     pendingMediaCallback = onPicked
                     pickMediaLauncher.launch(
@@ -242,7 +252,7 @@ class MainActivity : ComponentActivity() {
                 putExtra(Intent.EXTRA_STREAM, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            startActivity(Intent.createChooser(intent, "Отправить QR-код ($label)"))
+            startActivity(Intent.createChooser(intent, AppLocalization.strings.shareQrChooserTitle(label)))
         }
     }
 
@@ -284,5 +294,6 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val KEY_SYNC_URI = "sync_data_uri"
+        private const val KEY_APP_LANGUAGE = "app_language"
     }
 }

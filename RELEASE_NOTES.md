@@ -4,7 +4,12 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (December 2026)
 
-**v1.0.13** (2026-12-10) — Current release
+**v1.0.14** (2026-12-12) — Current release
+
+* **English Localization & Language Switcher (Desktop & Android):** Added full English translation alongside Russian (`AppStrings` + `LocalStrings`) covering all screens, dialogs, broadcast progress, Google Drive sync, auto-updater messages, and Android notifications.
+* **System Locale Auto-Detection & Persistence:** Automatically selects Russian when the device/OS language is Russian (`ru`) and defaults to English for all other system locales. Added a one-tap `RU` / `EN` switcher in the top app bar and an explicit **Русский / English** selector in the **Connections** tab, persisted locally on both Desktop (`~/.chat-poster/language.txt`) and Android (`SharedPreferences`).
+
+**v1.0.13** (2026-12-10)
 
 * **Android Play Protect-Friendly Updates:** Removed `REQUEST_INSTALL_PACKAGES` permission and in-app APK downloading on Android; tapping **«Скачать обновление»** now opens the direct `.apk` link (or GitHub Release page) in the system browser while keeping automatic update checks, the top-bar version chip, release notes dialog, and full in-app Desktop installers (macOS/Windows/Linux).
 

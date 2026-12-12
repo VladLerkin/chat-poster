@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import com.chatposter.i18n.AppLocalization
 
 /**
  * Lightweight Foreground Service that keeps the app process and its pure-Go
@@ -29,9 +30,10 @@ class BridgeKeepAliveService : Service() {
             launchIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val s = AppLocalization.strings
         val notification = Notification.Builder(this, CHANNEL_ID)
             .setContentTitle("Chat Poster")
-            .setContentText("Поддерживается соединение с мессенджерами")
+            .setContentText(s.keepAliveNotificationText)
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
@@ -49,13 +51,14 @@ class BridgeKeepAliveService : Service() {
 
     private fun ensureNotificationChannel() {
         val manager = getSystemService(NotificationManager::class.java) ?: return
+        val s = AppLocalization.strings
         if (manager.getNotificationChannel(CHANNEL_ID) == null) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Соединение с мессенджерами",
+                s.keepAliveChannelName,
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "Не даёт Android заморозить подключение при привязке WhatsApp/MAX и рассылке"
+                description = s.keepAliveChannelDescription
                 setShowBadge(false)
             }
             manager.createNotificationChannel(channel)

@@ -1,5 +1,6 @@
 package com.chatposter.update
 
+import com.chatposter.i18n.AppLocalization
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -51,7 +52,7 @@ class AppUpdateManager(
     suspend fun checkForUpdate(currentVersion: String): Result<AppUpdateInfo?> {
         val normalizedCurrent = normalizeVersion(currentVersion)
         if (normalizedCurrent.isBlank()) {
-            return Result.failure(IllegalStateException("Не удалось определить текущую версию приложения"))
+            return Result.failure(IllegalStateException(AppLocalization.strings.updateUnknownCurrentVersion))
         }
         return installer.fetchLatestReleaseJson(latestReleaseApiUrl).mapCatching { body ->
             parseGitHubRelease(

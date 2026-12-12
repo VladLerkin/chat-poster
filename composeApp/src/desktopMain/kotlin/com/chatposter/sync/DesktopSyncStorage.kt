@@ -1,5 +1,6 @@
 package com.chatposter.sync
 
+import com.chatposter.i18n.AppLocalization
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
@@ -39,7 +40,7 @@ class DesktopSyncStorage : SyncFileStorage {
     override fun currentLocationLabel(): String? = selectedFile?.absolutePath
 
     override fun chooseExistingFile(onChosen: (Result<String>) -> Unit) {
-        val dialog = FileDialog(null as Frame?, "Выберите sync_data.json (например, на Google Диске)", FileDialog.LOAD).apply {
+        val dialog = FileDialog(null as Frame?, AppLocalization.strings.syncChooseFileDialogTitle, FileDialog.LOAD).apply {
             file = "sync_data.json"
             isVisible = true
         }
@@ -53,7 +54,7 @@ class DesktopSyncStorage : SyncFileStorage {
     }
 
     override fun createNewFile(onCreated: (Result<String>) -> Unit) {
-        val dialog = FileDialog(null as Frame?, "Сохранить sync_data.json (например, в папке Google Диска)", FileDialog.SAVE).apply {
+        val dialog = FileDialog(null as Frame?, AppLocalization.strings.syncSaveFileDialogTitle, FileDialog.SAVE).apply {
             file = "sync_data.json"
             isVisible = true
         }
@@ -68,12 +69,12 @@ class DesktopSyncStorage : SyncFileStorage {
     }
 
     override fun readJson(): Result<String?> = runCatching {
-        val file = selectedFile ?: error("Сначала выберите или создайте файл sync_data.json")
+        val file = selectedFile ?: error(AppLocalization.strings.syncSelectOrCreateFileFirst)
         if (!file.exists()) null else file.readText(Charsets.UTF_8)
     }
 
     override fun writeJson(content: String): Result<Unit> = runCatching {
-        val file = selectedFile ?: error("Сначала выберите или создайте файл sync_data.json")
+        val file = selectedFile ?: error(AppLocalization.strings.syncSelectOrCreateFileFirst)
         file.parentFile?.mkdirs()
         file.writeText(content, Charsets.UTF_8)
     }

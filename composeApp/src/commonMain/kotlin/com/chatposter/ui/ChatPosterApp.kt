@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PlayArrow
@@ -64,6 +65,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -101,6 +103,10 @@ import com.chatposter.domain.Recipient
 import com.chatposter.domain.SendBatchProgress
 import com.chatposter.domain.SendItemStatus
 import com.chatposter.domain.SendQueueRunner
+import com.chatposter.i18n.AppLanguage
+import com.chatposter.i18n.AppLocalization
+import com.chatposter.i18n.AppStrings
+import com.chatposter.i18n.LocalStrings
 import com.chatposter.sync.SyncCoordinator
 import com.chatposter.sync.SyncFileStorage
 import com.chatposter.update.AppUpdateInfo
@@ -109,11 +115,19 @@ import com.chatposter.update.UpdateState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private enum class AppTab(val label: String) {
-    COMPOSER("Пост"),
-    GROUPS("Группы"),
-    CONTACTS("Контакты"),
-    CONNECTIONS("Подключения"),
+private enum class AppTab {
+    COMPOSER,
+    GROUPS,
+    CONTACTS,
+    CONNECTIONS,
+    ;
+
+    fun label(s: AppStrings): String = when (this) {
+        COMPOSER -> s.tabComposer
+        GROUPS -> s.tabGroups
+        CONTACTS -> s.tabContacts
+        CONNECTIONS -> s.tabConnections
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -124,6 +138,8 @@ fun ChatPosterApp(
     syncStorage: SyncFileStorage? = null,
     updateManager: AppUpdateManager? = null,
     appVersion: String? = null,
+    initialLanguage: AppLanguage = AppLocalization.currentLanguage,
+    onLanguageChange: (AppLanguage) -> Unit = {},
     onPickMedia: () -> List<MediaAttachment> = { emptyList() },
     onPickMediaAsync: (((List<MediaAttachment>) -> Unit) -> Unit)? = null,
     onImportDeviceContacts: (((Result<Int>) -> Unit) -> Unit)? = null,
@@ -133,6 +149,20 @@ fun ChatPosterApp(
     onIncomingShareConsumed: () -> Unit = {},
 ) {
     val appScope = rememberCoroutineScope()
+    var language by remember(initialLanguage) { mutableStateOf(initialLanguage) }
+    val strings = remember(language) {
+        AppLocalization.setLanguage(language)
+        AppStrings.forLanguage(language)
+    }
+
+    fun selectLanguage(newLanguage: AppLanguage) {
+        if (language != newLanguage) {
+            language = newLanguage
+            AppLocalization.setLanguage(newLanguage)
+            onLanguageChange(newLanguage)
+        }
+    }
+
     var activeTab by remember { mutableStateOf(AppTab.COMPOSER) }
     var preselectedGroupIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var postField by remember { mutableStateOf(TextFieldValue("")) }
@@ -185,7 +215,7 @@ fun ChatPosterApp(
                 }
                 .onFailure { err ->
                     if (manual) {
-                        updateState = UpdateState.Error(err.message ?: "Ошибка проверки обновлений")
+                        updateState = UpdateState.Error(err.message ?: AppLocalization.strings.updateCheckError)
                     }
                 }
         }
@@ -200,7 +230,7 @@ fun ChatPosterApp(
             }.onSuccess { msg ->
                 updateState = UpdateState.ReadyToInstall(info, msg)
             }.onFailure { err ->
-                updateState = UpdateState.Error(err.message ?: "Ошибка установки обновления", info = info)
+                updateState = UpdateState.Error(err.message ?: AppLocalization.strings.updateInstallError, info = info)
             }
         }
     }
@@ -216,77 +246,91 @@ fun ChatPosterApp(
         checkForUpdates(manual = false)
     }
 
-    MaterialTheme {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Text(
-                            text = "Chat Poster",
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    },
-                    actions = {
-                        val availableInfo = when (val st = updateState) {
-                            is UpdateState.Available -> st.info
-                            is UpdateState.Downloading -> st.info
-                            is UpdateState.ReadyToInstall -> st.info
-                            is UpdateState.Error -> st.info
-                            else -> null
-                        }
-                        if (availableInfo != null) {
-                            val label = when (val st = updateState) {
-                                is UpdateState.Downloading -> {
-                                    val pct = st.progress?.let { " ${(it * 100).toInt()}%" }.orEmpty()
-                                    "Загрузка$pct"
+    CompositionLocalProvider(LocalStrings provides strings) {
+        val s = LocalStrings.current
+        MaterialTheme {
+            Scaffold(
+                topBar = {
+                    TopAppBar(
+                        title = {
+                            Text(
+                                text = "Chat Poster",
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        },
+                        actions = {
+                            val availableInfo = when (val st = updateState) {
+                                is UpdateState.Available -> st.info
+                                is UpdateState.Downloading -> st.info
+                                is UpdateState.ReadyToInstall -> st.info
+                                is UpdateState.Error -> st.info
+                                else -> null
+                            }
+                            if (availableInfo != null) {
+                                val label = when (val st = updateState) {
+                                    is UpdateState.Downloading -> {
+                                        val pct = st.progress?.let { " ${(it * 100).toInt()}%" }.orEmpty()
+                                        "${s.downloadingShort}$pct"
+                                    }
+                                    else -> "v${availableInfo.version}"
                                 }
-                                else -> "v${availableInfo.version}"
+                                AssistChip(
+                                    onClick = { showUpdateDialog = true },
+                                    label = { Text(label) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Default.CloudDownload,
+                                            contentDescription = s.updateAvailableDescription,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                    modifier = Modifier.padding(end = 6.dp),
+                                )
                             }
                             AssistChip(
-                                onClick = { showUpdateDialog = true },
-                                label = { Text(label) },
+                                onClick = { selectLanguage(language.toggled()) },
+                                label = { Text(language.shortLabel) },
                                 leadingIcon = {
                                     Icon(
-                                        Icons.Default.CloudDownload,
-                                        contentDescription = "Доступно обновление",
+                                        Icons.Default.Language,
+                                        contentDescription = s.languageSwitchDescription,
                                         modifier = Modifier.size(18.dp),
                                     )
                                 },
                                 modifier = Modifier.padding(end = 8.dp),
                             )
-                        }
-                    },
-                )
-            },
-            bottomBar = {
-                NavigationBar {
-                    NavigationBarItem(
-                        selected = activeTab == AppTab.COMPOSER,
-                        onClick = { activeTab = AppTab.COMPOSER },
-                        icon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                        label = { Text(AppTab.COMPOSER.label) },
+                        },
                     )
-                    NavigationBarItem(
-                        selected = activeTab == AppTab.GROUPS,
-                        onClick = { activeTab = AppTab.GROUPS },
-                        icon = { Icon(Icons.Default.Groups, contentDescription = null) },
-                        label = { Text(AppTab.GROUPS.label) },
-                    )
-                    NavigationBarItem(
-                        selected = activeTab == AppTab.CONTACTS,
-                        onClick = { activeTab = AppTab.CONTACTS },
-                        icon = { Icon(Icons.Default.Contacts, contentDescription = null) },
-                        label = { Text(AppTab.CONTACTS.label) },
-                    )
-                    NavigationBarItem(
-                        selected = activeTab == AppTab.CONNECTIONS,
-                        onClick = { activeTab = AppTab.CONNECTIONS },
-                        icon = { Icon(Icons.Default.Hub, contentDescription = null) },
-                        label = { Text(AppTab.CONNECTIONS.label) },
-                    )
-                }
-            },
-        ) { padding ->
+                },
+                bottomBar = {
+                    NavigationBar {
+                        NavigationBarItem(
+                            selected = activeTab == AppTab.COMPOSER,
+                            onClick = { activeTab = AppTab.COMPOSER },
+                            icon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                            label = { Text(AppTab.COMPOSER.label(s)) },
+                        )
+                        NavigationBarItem(
+                            selected = activeTab == AppTab.GROUPS,
+                            onClick = { activeTab = AppTab.GROUPS },
+                            icon = { Icon(Icons.Default.Groups, contentDescription = null) },
+                            label = { Text(AppTab.GROUPS.label(s)) },
+                        )
+                        NavigationBarItem(
+                            selected = activeTab == AppTab.CONTACTS,
+                            onClick = { activeTab = AppTab.CONTACTS },
+                            icon = { Icon(Icons.Default.Contacts, contentDescription = null) },
+                            label = { Text(AppTab.CONTACTS.label(s)) },
+                        )
+                        NavigationBarItem(
+                            selected = activeTab == AppTab.CONNECTIONS,
+                            onClick = { activeTab = AppTab.CONNECTIONS },
+                            icon = { Icon(Icons.Default.Hub, contentDescription = null) },
+                            label = { Text(AppTab.CONNECTIONS.label(s)) },
+                        )
+                    }
+                },
+            ) { padding ->
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -380,6 +424,8 @@ fun ChatPosterApp(
                         canCheckUpdates = updateManager != null,
                         onCheckUpdates = { checkForUpdates(manual = true) },
                         onOpenUpdateDialog = { showUpdateDialog = true },
+                        currentLanguage = language,
+                        onSelectLanguage = { selectLanguage(it) },
                     )
                 }
             }
@@ -394,6 +440,7 @@ fun ChatPosterApp(
                 onDismiss = { showUpdateDialog = false },
             )
         }
+        }
     }
 }
 
@@ -405,6 +452,7 @@ private fun AppUpdateDialog(
     onInstall: (AppUpdateInfo) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val s = LocalStrings.current
     val uriHandler = LocalUriHandler.current
     val info = when (updateState) {
         is UpdateState.Available -> updateState.info
@@ -417,12 +465,12 @@ private fun AppUpdateDialog(
     val isDownloading = updateState is UpdateState.Downloading
     val assetSizeLabel = info.asset?.sizeBytes?.takeIf { it > 0L }?.let { bytes ->
         val tenths = (bytes * 10L) / (1024L * 1024L)
-        " (${tenths / 10}.${tenths % 10} МБ)"
+        s.sizeMbSuffix(tenths / 10, tenths % 10)
     }.orEmpty()
 
     AlertDialog(
         onDismissRequest = { if (!isDownloading) onDismiss() },
-        title = { Text("Доступно обновление v${info.version}") },
+        title = { Text(s.updateAvailableTitle(info.version)) },
         text = {
             Column(
                 modifier = Modifier
@@ -432,14 +480,14 @@ private fun AppUpdateDialog(
             ) {
                 if (currentVersion.isNotBlank()) {
                     Text(
-                        "Текущая версия: v$currentVersion → Новая: v${info.version}",
+                        s.updateVersionComparison(currentVersion, info.version),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 info.asset?.let { asset ->
                     Text(
-                        "Файл: ${asset.name}$assetSizeLabel",
+                        s.updateFileLabel(asset.name, assetSizeLabel),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -460,12 +508,12 @@ private fun AppUpdateDialog(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             Text(
-                                "Скачивание: ${(p * 100).toInt()}%",
+                                s.downloadingPercent((p * 100).toInt()),
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         } else {
                             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                            Text("Скачивание...", style = MaterialTheme.typography.bodySmall)
+                            Text(s.downloadingEllipsis, style = MaterialTheme.typography.bodySmall)
                         }
                     }
 
@@ -494,7 +542,7 @@ private fun AppUpdateDialog(
                 onClick = { onInstall(info) },
                 enabled = !isDownloading,
             ) {
-                Text(if (isDownloading) "Загрузка..." else installButtonLabel)
+                Text(if (isDownloading) s.loadingEllipsis else installButtonLabel)
             }
         },
         dismissButton = {
@@ -509,18 +557,18 @@ private fun AppUpdateDialog(
                     onClick = onDismiss,
                     enabled = !isDownloading,
                 ) {
-                    Text("Позже")
+                    Text(s.later)
                 }
             }
         },
     )
 }
 
-private val quickEmojiGroups: List<Pair<String, List<String>>> = listOf(
-    "Жесты" to listOf("👋", "🙏", "🙌", "👏", "👍", "🤝", "✌️", "🫶"),
-    "Смайлы" to listOf("😊", "😄", "🥰", "😍", "🤗", "😘", "😉", "🥳", "😎", "😅"),
-    "Цветы" to listOf("🌸", "🌷", "🌹", "🌺", "🌻", "🌼", "💐", "🍀", "🌿", "☀️", "🌈", "✨"),
-    "Праздник" to listOf("❤️", "🧡", "💛", "💚", "💙", "💜", "🤍", "🎉", "🎂", "🎁", "🥂", "🔥", "⭐"),
+private fun quickEmojiGroups(s: AppStrings): List<Pair<String, List<String>>> = listOf(
+    s.emojiGestures to listOf("👋", "🙏", "🙌", "👏", "👍", "🤝", "✌️", "🫶"),
+    s.emojiSmileys to listOf("😊", "😄", "🥰", "😍", "🤗", "😘", "😉", "🥳", "😎", "😅"),
+    s.emojiFlowers to listOf("🌸", "🌷", "🌹", "🌺", "🌻", "🌼", "💐", "🍀", "🌿", "☀️", "🌈", "✨"),
+    s.emojiCelebration to listOf("❤️", "🧡", "💛", "💚", "💙", "💜", "🤍", "🎉", "🎂", "🎁", "🥂", "🔥", "⭐"),
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -540,6 +588,7 @@ private fun ComposerScreen(
     onPickMedia: () -> List<MediaAttachment>,
     onPickMediaAsync: (((List<MediaAttachment>) -> Unit) -> Unit)?,
 ) {
+    val s = LocalStrings.current
     val scope = rememberCoroutineScope()
     val postText = postField.text
     var showEmojiPicker by remember { mutableStateOf(false) }
@@ -584,11 +633,11 @@ private fun ComposerScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-        Text("1. Выберите группы рассылки", style = MaterialTheme.typography.titleMedium)
+        Text(s.composerStep1Title, style = MaterialTheme.typography.titleMedium)
 
         if (groups.isEmpty()) {
             Text(
-                "Пока нет ни одной группы. Создайте группы и добавьте контакты на вкладке «Контакты и группы».",
+                s.composerNoGroupsHint,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -628,24 +677,28 @@ private fun ComposerScreen(
                     val waCount = deliveryPlan.countByPlatform[MessengerPlatform.WHATSAPP] ?: 0
                     val maxCount = deliveryPlan.countByPlatform[MessengerPlatform.MAX] ?: 0
                     Text(
-                        "Уйдёт ${deliveryPlan.uniqueRecipientCount} получателям (${deliveryPlan.targets.size} сообщений): " +
-                            "TG: $tgCount · WA: $waCount · MAX: $maxCount",
+                        s.composerSummaryLine(
+                            deliveryPlan.uniqueRecipientCount,
+                            deliveryPlan.targets.size,
+                            tgCount,
+                            waCount,
+                            maxCount,
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                     )
                     if (deliveryPlan.targets.isNotEmpty()) {
                         val previewList = deliveryPlan.targets.take(12)
                             .joinToString(", ") { "[${it.platform.shortLabel}] ${it.recipient.name}" }
-                        val more = if (deliveryPlan.targets.size > 12) " и ещё ${deliveryPlan.targets.size - 12}" else ""
+                        val more = if (deliveryPlan.targets.size > 12) s.composerAndMore(deliveryPlan.targets.size - 12) else ""
                         Text(
-                            text = "Кому уйдёт: $previewList$more",
+                            text = s.composerWillSendTo("$previewList$more"),
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
                     if (deliveryPlan.skippedRecipients.isNotEmpty()) {
                         Text(
-                            "Пропущено (нет активных мессенджеров): " +
-                                deliveryPlan.skippedRecipients.joinToString { it.name },
+                            s.composerSkippedNoMessengers(deliveryPlan.skippedRecipients.joinToString { it.name }),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                         )
@@ -654,20 +707,20 @@ private fun ComposerScreen(
             }
         }
 
-        Text("2. Текст поста (Markdown)", style = MaterialTheme.typography.titleMedium)
+        Text(s.composerStep2Title, style = MaterialTheme.typography.titleMedium)
 
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            AssistChip(onClick = { wrapSelection("**", "**", "жирный") }, label = { Text("Ж") })
-            AssistChip(onClick = { wrapSelection("*", "*", "курсив") }, label = { Text("К") })
-            AssistChip(onClick = { wrapSelection("~~", "~~", "зачёркнутый") }, label = { Text("З") })
-            AssistChip(onClick = { insertAtCursor("[текст](https://example.com)") }, label = { Text("Ссылка") })
+            AssistChip(onClick = { wrapSelection("**", "**", s.formatBoldPlaceholder) }, label = { Text(s.formatBoldLabel) })
+            AssistChip(onClick = { wrapSelection("*", "*", s.formatItalicPlaceholder) }, label = { Text(s.formatItalicLabel) })
+            AssistChip(onClick = { wrapSelection("~~", "~~", s.formatStrikePlaceholder) }, label = { Text(s.formatStrikeLabel) })
+            AssistChip(onClick = { insertAtCursor(s.formatLinkSnippet) }, label = { Text(s.formatLinkLabel) })
             FilterChip(
                 selected = showEmojiPicker,
                 onClick = { showEmojiPicker = !showEmojiPicker },
-                label = { Text("😊 Эмодзи") },
+                label = { Text(s.emojiPickerButton) },
             )
         }
 
@@ -681,7 +734,7 @@ private fun ComposerScreen(
                     modifier = Modifier.padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    for ((category, emojis) in quickEmojiGroups) {
+                    for ((category, emojis) in quickEmojiGroups(s)) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = category,
@@ -714,7 +767,7 @@ private fun ComposerScreen(
             value = postField,
             onValueChange = onPostFieldChange,
             enabled = !isSending,
-            label = { Text("Текст сообщения") },
+            label = { Text(s.messageTextLabel) },
             minLines = 4,
             maxLines = 10,
             modifier = Modifier.fillMaxWidth(),
@@ -743,11 +796,11 @@ private fun ComposerScreen(
             ) {
                 Icon(Icons.Default.AttachFile, contentDescription = null)
                 Spacer(Modifier.width(6.dp))
-                Text("Прикрепить фото / видео")
+                Text(s.attachMediaButton)
             }
             if (attachments.isNotEmpty()) {
                 Text(
-                    "Файлов: ${attachments.size} (загрузятся 1 раз на мессенджер)",
+                    s.attachedFilesCount(attachments.size),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -780,7 +833,7 @@ private fun ComposerScreen(
         }
 
         if (postText.isNotBlank()) {
-            Text("Предпросмотр форматирования", style = MaterialTheme.typography.titleSmall)
+            Text(s.formattingPreviewTitle, style = MaterialTheme.typography.titleSmall)
             val platforms = MessengerPlatform.entries
             PrimaryTabRow(selectedTabIndex = previewPlatformIndex) {
                 platforms.forEachIndexed { idx, platform ->
@@ -846,7 +899,7 @@ private fun ComposerScreen(
                                 }
                             },
                         ) {
-                            Text("Повторить неуспешные (${progress.failedCount})")
+                            Text(s.retryFailedButton(progress.failedCount))
                         }
                     }
                 }
@@ -866,11 +919,11 @@ private fun ComposerScreen(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         when {
-                            isSending -> "Идёт отправка..."
-                            selectedGroupIds.isEmpty() -> "Сначала выберите группу рассылки сверху"
-                            deliveryPlan.targets.isEmpty() -> "В выбранной группе нет активных чатов"
-                            postText.isBlank() && attachments.isEmpty() -> "Введите текст или прикрепите файл"
-                            else -> "Отправить (${deliveryPlan.targets.size} сообщ.)"
+                            isSending -> s.sendBarSending
+                            selectedGroupIds.isEmpty() -> s.sendBarSelectGroupFirst
+                            deliveryPlan.targets.isEmpty() -> s.sendBarNoActiveChats
+                            postText.isBlank() && attachments.isEmpty() -> s.sendBarEnterTextOrFile
+                            else -> s.sendBarSendCount(deliveryPlan.targets.size)
                         }
                     )
                 }
@@ -893,19 +946,18 @@ private fun ComposerScreen(
     if (showConfirmSendDialog) {
         AlertDialog(
             onDismissRequest = { showConfirmSendDialog = false },
-            title = { Text("Подтвердите отправку") },
+            title = { Text(s.confirmSendTitle) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        "Будет отправлено ${deliveryPlan.targets.size} сообщений " +
-                            "(${deliveryPlan.uniqueRecipientCount} получателям):",
+                        s.confirmSendBody(deliveryPlan.targets.size, deliveryPlan.uniqueRecipientCount),
                         fontWeight = FontWeight.Medium,
                     )
                     for (t in deliveryPlan.targets.take(15)) {
                         Text("• [${t.platform.shortLabel}] ${t.recipient.name}", style = MaterialTheme.typography.bodySmall)
                     }
                     if (deliveryPlan.targets.size > 15) {
-                        Text("...и ещё ${deliveryPlan.targets.size - 15}", style = MaterialTheme.typography.bodySmall)
+                        Text(s.confirmSendMore(deliveryPlan.targets.size - 15), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             },
@@ -923,12 +975,12 @@ private fun ComposerScreen(
                         )
                     }
                 }) {
-                    Text("Да, отправить")
+                    Text(s.confirmSendButton)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showConfirmSendDialog = false }) {
-                    Text("Отмена")
+                    Text(s.cancel)
                 }
             },
         )
@@ -942,6 +994,7 @@ private fun MediaThumbnailTile(
     onClick: () -> Unit,
     onRemove: () -> Unit,
 ) {
+    val s = LocalStrings.current
     var thumbnail by remember(attachment.localPath) { mutableStateOf<ImageBitmap?>(null) }
 
     LaunchedEffect(attachment.localPath, attachment.isVideo) {
@@ -987,7 +1040,7 @@ private fun MediaThumbnailTile(
             ) {
                 Icon(
                     imageVector = Icons.Default.PlayArrow,
-                    contentDescription = "Видео",
+                    contentDescription = s.videoContentDescription,
                     tint = Color.White,
                     modifier = Modifier.size(20.dp),
                 )
@@ -1006,7 +1059,7 @@ private fun MediaThumbnailTile(
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,
-                    contentDescription = "Убрать",
+                    contentDescription = s.removeContentDescription,
                     tint = Color.White,
                     modifier = Modifier.size(14.dp),
                 )
@@ -1038,6 +1091,7 @@ private fun MediaPreviewDialog(
     onRemove: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val s = LocalStrings.current
     var fullImage by remember(attachment.localPath) { mutableStateOf<ImageBitmap?>(null) }
     if (!attachment.isVideo) {
         LaunchedEffect(attachment.localPath) {
@@ -1078,20 +1132,20 @@ private fun MediaPreviewDialog(
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
-                        Text("Загрузка...", color = Color.White)
+                        Text(s.loadingEllipsis, color = Color.White)
                     }
                 }
             }
         },
         confirmButton = {
             Button(onClick = onDismiss) {
-                Text("Закрыть")
+                Text(s.close)
             }
         },
         dismissButton = {
             if (canRemove) {
                 TextButton(onClick = onRemove) {
-                    Text("Убрать из поста")
+                    Text(s.removeFromPost)
                 }
             }
         },
@@ -1121,6 +1175,7 @@ private fun GroupsScreen(
         channels: Map<MessengerPlatform, Pair<Boolean, Boolean>>,
     ) -> Unit,
 ) {
+    val s = LocalStrings.current
     val scope = rememberCoroutineScope()
     var newGroupName by remember { mutableStateOf("") }
     var selectedGroupId by remember { mutableStateOf<String?>(groups.firstOrNull()?.id) }
@@ -1165,8 +1220,8 @@ private fun GroupsScreen(
             OutlinedTextField(
                 value = newGroupName,
                 onValueChange = { newGroupName = it },
-                label = { Text("Новая группа") },
-                placeholder = { Text("Напр. Друзья") },
+                label = { Text(s.newGroupLabel) },
+                placeholder = { Text(s.newGroupPlaceholder) },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
             )
@@ -1180,14 +1235,14 @@ private fun GroupsScreen(
             ) {
                 Icon(Icons.Default.Add, contentDescription = null)
                 Spacer(Modifier.width(4.dp))
-                Text("Создать")
+                Text(s.createButton)
             }
         }
 
         if (groups.isEmpty()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(
-                    "Создайте первую группу сверху, чтобы собрать в неё контакты для рассылки.",
+                    s.groupsEmptyHint,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1227,7 +1282,7 @@ private fun GroupsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "«${grp.name}» · участников: ${groupMembers.size}",
+                                text = s.groupHeaderSummary(grp.name, groupMembers.size),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 2,
@@ -1235,7 +1290,7 @@ private fun GroupsScreen(
                                 modifier = Modifier.weight(1f),
                             )
                             IconButton(onClick = { groupPendingDelete = grp }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Удалить группу")
+                                Icon(Icons.Default.Delete, contentDescription = s.deleteGroupDescription)
                             }
                         }
                         FlowRow(
@@ -1246,12 +1301,12 @@ private fun GroupsScreen(
                             Button(onClick = { onComposeForGroup(grp.id) }) {
                                 Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null)
                                 Spacer(Modifier.width(6.dp))
-                                Text("Написать пост", maxLines = 1)
+                                Text(s.writePostButton, maxLines = 1)
                             }
                             OutlinedButton(onClick = { manageMembersGroup = grp }) {
                                 Icon(Icons.Default.PersonAdd, contentDescription = null)
                                 Spacer(Modifier.width(6.dp))
-                                Text("Участники", maxLines = 1)
+                                Text(s.membersButton, maxLines = 1)
                             }
                             OutlinedButton(onClick = {
                                 scope.launch {
@@ -1260,27 +1315,24 @@ private fun GroupsScreen(
                                         .mapNotNull { it.phoneE164?.trim() }
                                         .distinct()
                                     if (ruPhones.isEmpty()) {
-                                        groupNotice = "В группе «${grp.name}» нет непроверенных номеров на +7 для MAX"
+                                        groupNotice = s.maxNoUncheckedPhones(grp.name)
                                         return@launch
                                     }
-                                    groupNotice = "Проверяю ${ruPhones.size} номеров (+7) в MAX..."
+                                    groupNotice = s.maxCheckingPhones(ruPhones.size)
                                     bridge.checkPhones(MessengerPlatform.MAX, ruPhones)
                                         .onSuccess { results ->
                                             val updated = repository.applyPhoneCheckResults(MessengerPlatform.MAX, results)
                                             val found = results.count { it.available }
                                             val limited = results.any { it.reason == "rate_limited" }
                                             onDataChanged()
-                                            groupNotice = buildString {
-                                                append("MAX: найдено $found из ${ruPhones.size} (обновлено $updated)")
-                                                if (limited) append(". MAX временно ограничил поиск по номерам — попробуйте позже.")
-                                            }
+                                            groupNotice = s.maxCheckResult(found, ruPhones.size, updated, limited)
                                         }
                                         .onFailure { groupNotice = "MAX: ${it.message}" }
                                 }
                             }) {
                                 Icon(Icons.Default.PhoneAndroid, contentDescription = null)
                                 Spacer(Modifier.width(4.dp))
-                                Text("Проверить MAX", maxLines = 1)
+                                Text(s.checkMaxButton, maxLines = 1)
                             }
                         }
                     }
@@ -1293,7 +1345,7 @@ private fun GroupsScreen(
                 if (groupMembers.isEmpty()) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Text(
-                            "В группе пока пусто — нажмите «Участники», чтобы найти и добавить контакты.",
+                            s.groupEmptyMembersHint,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1338,20 +1390,20 @@ private fun GroupsScreen(
     groupPendingDelete?.let { grp ->
         AlertDialog(
             onDismissRequest = { groupPendingDelete = null },
-            title = { Text("Удалить группу «${grp.name}»?") },
-            text = { Text("Сами контакты останутся в базе, удалится только группа рассылки.") },
+            title = { Text(s.deleteGroupDialogTitle(grp.name)) },
+            text = { Text(s.deleteGroupDialogBody) },
             confirmButton = {
                 Button(onClick = {
                     onDeleteGroup(grp.id)
                     if (selectedGroupId == grp.id) selectedGroupId = null
                     groupPendingDelete = null
                 }) {
-                    Text("Удалить")
+                    Text(s.deleteButton)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { groupPendingDelete = null }) {
-                    Text("Отмена")
+                    Text(s.cancel)
                 }
             },
         )
@@ -1393,6 +1445,7 @@ private fun ContactsDirectoryScreen(
     ) -> Unit,
     onDeleteRecipient: (String) -> Unit,
 ) {
+    val s = LocalStrings.current
     val scope = rememberCoroutineScope()
     var searchQuery by remember { mutableStateOf("") }
     var platformFilter by remember { mutableStateOf<MessengerPlatform?>(null) }
@@ -1433,35 +1486,35 @@ private fun ContactsDirectoryScreen(
             }) {
                 Icon(Icons.Default.Add, contentDescription = null)
                 Spacer(Modifier.width(4.dp))
-                Text("Контакт")
+                Text(s.addContactButton)
             }
 
             if (onImportDeviceContacts != null) {
                 OutlinedButton(onClick = {
-                    syncNotice = "Импортирую контакты из телефонной книги..."
+                    syncNotice = s.importingPhoneContacts
                     onImportDeviceContacts { res ->
                         res.onSuccess { count ->
                             onDataChanged()
-                            syncNotice = "Телефонная книга: добавлено $count новых контактов"
+                            syncNotice = s.phoneBookImported(count)
                         }.onFailure {
-                            syncNotice = "Телефонная книга: ${it.message}"
+                            syncNotice = s.phoneBookError(it.message.orEmpty())
                         }
                     }
                 }) {
                     Icon(Icons.Default.Contacts, contentDescription = null)
                     Spacer(Modifier.width(4.dp))
-                    Text("Из телефона")
+                    Text(s.importFromPhoneButton)
                 }
             }
 
             OutlinedButton(onClick = {
                 scope.launch {
-                    syncNotice = "Загружаю чаты из Telegram..."
+                    syncNotice = s.loadingChatsFrom("Telegram")
                     bridge.getChats(MessengerPlatform.TELEGRAM)
                         .onSuccess { chats ->
                             val n = repository.importRemoteChats(chats)
                             onDataChanged()
-                            syncNotice = "Telegram: импортировано/обновлено $n чатов"
+                            syncNotice = s.chatsImported("Telegram", n)
                         }
                         .onFailure { syncNotice = "Telegram: ${it.message}" }
                 }
@@ -1473,12 +1526,12 @@ private fun ContactsDirectoryScreen(
 
             OutlinedButton(onClick = {
                 scope.launch {
-                    syncNotice = "Загружаю чаты из WhatsApp..."
+                    syncNotice = s.loadingChatsFrom("WhatsApp")
                     bridge.getChats(MessengerPlatform.WHATSAPP)
                         .onSuccess { chats ->
                             val n = repository.importRemoteChats(chats)
                             onDataChanged()
-                            syncNotice = "WhatsApp: импортировано/обновлено $n чатов"
+                            syncNotice = s.chatsImported("WhatsApp", n)
                         }
                         .onFailure { syncNotice = "WhatsApp: ${it.message}" }
                 }
@@ -1490,12 +1543,12 @@ private fun ContactsDirectoryScreen(
 
             OutlinedButton(onClick = {
                 scope.launch {
-                    syncNotice = "Загружаю чаты из MAX..."
+                    syncNotice = s.loadingChatsFrom("MAX")
                     bridge.getChats(MessengerPlatform.MAX)
                         .onSuccess { chats ->
                             val n = repository.importRemoteChats(chats)
                             onDataChanged()
-                            syncNotice = "MAX: импортировано/обновлено $n чатов"
+                            syncNotice = s.chatsImported("MAX", n)
                         }
                         .onFailure { syncNotice = "MAX: ${it.message}" }
                 }
@@ -1509,23 +1562,23 @@ private fun ContactsDirectoryScreen(
                 scope.launch {
                     val phones = recipients.mapNotNull { it.phoneE164?.trim() }.filter { it.isNotEmpty() }.distinct()
                     if (phones.isEmpty()) {
-                        syncNotice = "Нет контактов с номерами телефонов для проверки"
+                        syncNotice = s.noPhonesToCheck
                         return@launch
                     }
-                    syncNotice = "Тихо проверяю ${phones.size} номеров в WhatsApp (без приглашений)..."
+                    syncNotice = s.checkingWaPhones(phones.size)
                     bridge.checkPhones(MessengerPlatform.WHATSAPP, phones)
                         .onSuccess { results ->
                             val updated = repository.applyPhoneCheckResults(MessengerPlatform.WHATSAPP, results)
                             val found = results.count { it.available }
                             onDataChanged()
-                            syncNotice = "WhatsApp проверка: найдено $found из ${phones.size} (обновлено $updated)"
+                            syncNotice = s.waCheckResult(found, phones.size, updated)
                         }
-                        .onFailure { syncNotice = "Проверка WhatsApp: ${it.message}" }
+                        .onFailure { syncNotice = s.waCheckError(it.message.orEmpty()) }
                 }
             }) {
                 Icon(Icons.Default.PhoneAndroid, contentDescription = null)
                 Spacer(Modifier.width(4.dp))
-                Text("Проверить WA")
+                Text(s.checkWaButton)
             }
         }
 
@@ -1536,12 +1589,12 @@ private fun ContactsDirectoryScreen(
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            label = { Text("Поиск среди ${recipients.size} контактов по имени, телефону или @нику") },
+            label = { Text(s.searchContactsLabel(recipients.size)) },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
             trailingIcon = {
                 if (searchQuery.isNotEmpty()) {
                     IconButton(onClick = { searchQuery = "" }) {
-                        Icon(Icons.Default.Close, contentDescription = "Очистить")
+                        Icon(Icons.Default.Close, contentDescription = s.clearDescription)
                     }
                 }
             },
@@ -1556,7 +1609,7 @@ private fun ContactsDirectoryScreen(
             FilterChip(
                 selected = platformFilter == null && !onlyGroupChats,
                 onClick = { platformFilter = null; onlyGroupChats = false },
-                label = { Text("Все (${recipients.size})") },
+                label = { Text(s.filterAll(recipients.size)) },
             )
             for (p in MessengerPlatform.entries) {
                 val cnt = remember(recipients, p) { recipients.count { it.channels[p]?.isAvailable == true } }
@@ -1569,12 +1622,12 @@ private fun ContactsDirectoryScreen(
             FilterChip(
                 selected = onlyGroupChats,
                 onClick = { onlyGroupChats = !onlyGroupChats },
-                label = { Text("Только чат-группы") },
+                label = { Text(s.filterOnlyGroupChats) },
             )
         }
 
         Text(
-            text = "Показано: ${filteredRecipients.size} из ${recipients.size}",
+            text = s.shownCount(filteredRecipients.size, recipients.size),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1633,6 +1686,7 @@ private fun RecipientRowCard(
     onEdit: () -> Unit,
     onDelete: (() -> Unit)?,
 ) {
+    val s = LocalStrings.current
     Card(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -1642,14 +1696,14 @@ private fun RecipientRowCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                val kindTag = if (recipient.isGroup) "[Чат-группа] " else ""
+                val kindTag = if (recipient.isGroup) s.groupChatBadge else ""
                 Text(
                     text = "$kindTag${recipient.name}",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                 )
                 recipient.phoneE164?.let { phone ->
-                    val maxHint = if (!recipient.isEligibleForMaxLookup()) " · не +7 (без MAX)" else ""
+                    val maxHint = if (!recipient.isEligibleForMaxLookup()) s.nonRuPhoneHint else ""
                     Text(
                         text = "$phone$maxHint",
                         style = MaterialTheme.typography.bodySmall,
@@ -1659,7 +1713,7 @@ private fun RecipientRowCard(
                 val groupNames = recipient.groupIds.mapNotNull { groupsById[it]?.name }
                 if (groupNames.isNotEmpty()) {
                     Text(
-                        text = "Группы: ${groupNames.joinToString()}",
+                        text = s.groupsPrefix(groupNames.joinToString()),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -1671,12 +1725,12 @@ private fun RecipientRowCard(
                         else -> null
                     }
                 }
-                val prefName = recipient.preferenceProfileId?.let { profilesById[it]?.name }
+                val prefName = recipient.preferenceProfileId?.let { profilesById[it] }?.let { s.preferenceProfileName(it) }
                 Text(
                     text = buildString {
-                        append("Каналы: ")
-                        append(if (activeChannels.isEmpty()) "не заданы" else activeChannels.joinToString("  "))
-                        if (prefName != null) append("  ·  Профиль: $prefName")
+                        append(s.channelsPrefix)
+                        append(if (activeChannels.isEmpty()) s.channelsNone else activeChannels.joinToString("  "))
+                        if (prefName != null) append(s.profileSuffix(prefName))
                     },
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -1684,15 +1738,15 @@ private fun RecipientRowCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (showRemoveFromGroup) {
                     TextButton(onClick = onRemoveFromGroup) {
-                        Text("Убрать")
+                        Text(s.removeFromGroupButton)
                     }
                 }
                 IconButton(onClick = onEdit) {
-                    Icon(Icons.Default.Edit, contentDescription = "Редактировать")
+                    Icon(Icons.Default.Edit, contentDescription = s.editDescription)
                 }
                 if (onDelete != null) {
                     IconButton(onClick = onDelete) {
-                        Icon(Icons.Default.Delete, contentDescription = "Удалить")
+                        Icon(Icons.Default.Delete, contentDescription = s.deleteDescription)
                     }
                 }
             }
@@ -1707,6 +1761,7 @@ private fun GroupMembersPickerDialog(
     onToggleMember: (recipientId: String, member: Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val s = LocalStrings.current
     var query by remember { mutableStateOf("") }
 
     val visibleRecipients = remember(allRecipients, query, group.id) {
@@ -1730,7 +1785,7 @@ private fun GroupMembersPickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Участники группы «${group.name}» ($selectedCount)") },
+        title = { Text(s.groupMembersDialogTitle(group.name, selectedCount)) },
         text = {
             Column(
                 modifier = Modifier
@@ -1741,12 +1796,12 @@ private fun GroupMembersPickerDialog(
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    label = { Text("Поиск по имени или телефону...") },
+                    label = { Text(s.searchByNameOrPhone) },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     trailingIcon = {
                         if (query.isNotEmpty()) {
                             IconButton(onClick = { query = "" }) {
-                                Icon(Icons.Default.Close, contentDescription = "Очистить")
+                                Icon(Icons.Default.Close, contentDescription = s.clearDescription)
                             }
                         }
                     },
@@ -1754,7 +1809,7 @@ private fun GroupMembersPickerDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
-                    "Найдено: ${visibleRecipients.size} из ${allRecipients.size}",
+                    s.foundCount(visibleRecipients.size, allRecipients.size),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1773,7 +1828,7 @@ private fun GroupMembersPickerDialog(
                                 onCheckedChange = { checked -> onToggleMember(recipient.id, checked) },
                             )
                             Column(modifier = Modifier.weight(1f)) {
-                                val prefix = if (recipient.isGroup) "[Чат] " else ""
+                                val prefix = if (recipient.isGroup) s.chatPrefix else ""
                                 Text(
                                     text = "$prefix${recipient.name}",
                                     style = MaterialTheme.typography.bodyMedium,
@@ -1794,7 +1849,7 @@ private fun GroupMembersPickerDialog(
         },
         confirmButton = {
             Button(onClick = onDismiss) {
-                Text("Готово")
+                Text(s.doneButton)
             }
         },
     )
@@ -1817,6 +1872,7 @@ private fun RecipientEditorDialog(
         channels: Map<MessengerPlatform, Pair<Boolean, Boolean>>,
     ) -> Unit,
 ) {
+    val s = LocalStrings.current
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var phone by remember { mutableStateOf(initial?.phoneE164 ?: "") }
     var isGroup by remember { mutableStateOf(initial?.isGroup ?: false) }
@@ -1835,7 +1891,7 @@ private fun RecipientEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial == null) "Новый контакт / чат" else "Редактирование") },
+        title = { Text(if (initial == null) s.newContactDialogTitle else s.editContactDialogTitle) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -1844,20 +1900,20 @@ private fun RecipientEditorDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Имя или название чата") },
+                    label = { Text(s.nameOrChatLabel) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = phone,
                     onValueChange = { phone = it },
-                    label = { Text("Телефон (+7...)") },
+                    label = { Text(s.phoneLabel) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (nonRuPhone) {
                     Text(
-                        "Номер не на +7: MAX не будет проверяться автоматически.",
+                        s.nonRuMaxAutoHint,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1865,10 +1921,10 @@ private fun RecipientEditorDialog(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = isGroup, onCheckedChange = { isGroup = it })
-                    Text("Это групповой чат")
+                    Text(s.isGroupChatLabel)
                 }
 
-                Text("Профиль предпочтений (обычно 1–2 канала)", style = MaterialTheme.typography.labelLarge)
+                Text(s.preferenceProfileSectionTitle, style = MaterialTheme.typography.labelLarge)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1882,12 +1938,12 @@ private fun RecipientEditorDialog(
                                 waEnabled = waAvailable && (MessengerPlatform.WHATSAPP in profile.platforms)
                                 maxEnabled = maxAvailable && (MessengerPlatform.MAX in profile.platforms)
                             },
-                            label = { Text(profile.name) },
+                            label = { Text(s.preferenceProfileName(profile)) },
                         )
                     }
                 }
 
-                Text("Наличие и отправка по каналам", style = MaterialTheme.typography.labelLarge)
+                Text(s.channelsSectionTitle, style = MaterialTheme.typography.labelLarge)
                 ChannelToggleRow(
                     label = "Telegram",
                     available = tgAvailable,
@@ -1911,7 +1967,7 @@ private fun RecipientEditorDialog(
                 )
 
                 if (groups.isNotEmpty()) {
-                    Text("Группы рассылки", style = MaterialTheme.typography.labelLarge)
+                    Text(s.audienceGroupsSectionTitle, style = MaterialTheme.typography.labelLarge)
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1950,12 +2006,12 @@ private fun RecipientEditorDialog(
                     }
                 },
             ) {
-                Text("Сохранить")
+                Text(s.saveButton)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Отмена")
+                Text(s.cancel)
             }
         },
     )
@@ -1969,6 +2025,7 @@ private fun ChannelToggleRow(
     onAvailableChange: (Boolean) -> Unit,
     onEnabledChange: (Boolean) -> Unit,
 ) {
+    val s = LocalStrings.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -1977,11 +2034,11 @@ private fun ChannelToggleRow(
         Text(label, modifier = Modifier.width(88.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = available, onCheckedChange = onAvailableChange)
-            Text("Есть", style = MaterialTheme.typography.bodySmall)
+            Text(s.channelAvailableLabel, style = MaterialTheme.typography.bodySmall)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = enabled, enabled = available, onCheckedChange = onEnabledChange)
-            Text("Слать", style = MaterialTheme.typography.bodySmall)
+            Text(s.channelSendLabel, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -1998,7 +2055,10 @@ private fun ConnectionsScreen(
     canCheckUpdates: Boolean = false,
     onCheckUpdates: () -> Unit = {},
     onOpenUpdateDialog: () -> Unit = {},
+    currentLanguage: AppLanguage = AppLocalization.currentLanguage,
+    onSelectLanguage: (AppLanguage) -> Unit = {},
 ) {
+    val s = LocalStrings.current
     val scope = rememberCoroutineScope()
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
@@ -2013,6 +2073,7 @@ private fun ConnectionsScreen(
     var waPhone by remember { mutableStateOf("") }
     var waBusy by remember { mutableStateOf(false) }
     var waFeedback by remember { mutableStateOf<String?>(null) }
+    var waIsError by remember { mutableStateOf(false) }
 
     // Telegram login form fields
     var tgApiId by remember { mutableStateOf("") }
@@ -2023,6 +2084,7 @@ private fun ConnectionsScreen(
 
     // MAX login state
     var maxFeedback by remember { mutableStateOf<String?>(null) }
+    var maxIsError by remember { mutableStateOf(false) }
     var maxBusy by remember { mutableStateOf(false) }
 
     fun refresh() {
@@ -2063,11 +2125,11 @@ private fun ConnectionsScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Подключения мессенджеров", style = MaterialTheme.typography.titleMedium)
+            Text(s.connectionsTitle, style = MaterialTheme.typography.titleMedium)
             OutlinedButton(onClick = { refresh() }) {
                 Icon(Icons.Default.Refresh, contentDescription = null)
                 Spacer(Modifier.width(6.dp))
-                Text("Обновить")
+                Text(s.refreshButton)
             }
         }
 
@@ -2077,7 +2139,7 @@ private fun ConnectionsScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                status?.let { "Go-движок: v${it.engineVersion}" } ?: "",
+                status?.let { s.goEngineVersion(it.engineVersion) } ?: "",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -2093,12 +2155,43 @@ private fun ConnectionsScreen(
                     Spacer(Modifier.width(6.dp))
                     Text(
                         when (updateState) {
-                            is UpdateState.Checking -> "Проверка..."
-                            is UpdateState.Available -> "Обновить до v${updateState.info.version}"
-                            is UpdateState.Downloading -> "Загрузка..."
-                            is UpdateState.ReadyToInstall -> "Установить v${updateState.info.version}"
-                            else -> "Проверить обновления"
+                            is UpdateState.Checking -> s.checkingUpdates
+                            is UpdateState.Available -> s.updateToVersion(updateState.info.version)
+                            is UpdateState.Downloading -> s.loadingEllipsis
+                            is UpdateState.ReadyToInstall -> s.installVersion(updateState.info.version)
+                            else -> s.checkForUpdates
                         },
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    Icons.Default.Language,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    s.languageSectionLabel,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (lang in AppLanguage.entries) {
+                    FilterChip(
+                        selected = currentLanguage == lang,
+                        onClick = { onSelectLanguage(lang) },
+                        label = { Text(lang.nativeName) },
                     )
                 }
             }
@@ -2106,13 +2199,13 @@ private fun ConnectionsScreen(
 
         when (updateState) {
             is UpdateState.UpToDate -> Text(
-                "Установлена последняя версия (v${updateState.currentVersion})",
+                s.upToDateMessage(updateState.currentVersion),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
             )
             is UpdateState.Error -> if (updateState.info == null) {
                 Text(
-                    "Обновления: ${updateState.message}",
+                    s.updatesErrorPrefix(updateState.message),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                 )
@@ -2154,22 +2247,22 @@ private fun ConnectionsScreen(
                     OutlinedButton(onClick = {
                         scope.launch {
                             bridge.logout(MessengerPlatform.WHATSAPP)
-                                .onSuccess { waFeedback = "WhatsApp отключён"; refresh() }
-                                .onFailure { waFeedback = "Ошибка: ${it.message}" }
+                                .onSuccess { waIsError = false; waFeedback = s.waDisconnected; refresh() }
+                                .onFailure { waIsError = true; waFeedback = s.errorPrefix(it.message.orEmpty()) }
                         }
                     }) {
-                        Text("Отключить WhatsApp")
+                        Text(s.disconnectWhatsApp)
                     }
                 } else {
                     Text(
-                        "На телефоне можно войти по 8-значному коду без камеры, а на Mac — по QR-коду.",
+                        s.waLoginHint,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     OutlinedTextField(
                         value = waPhone,
                         onValueChange = { waPhone = it },
-                        label = { Text("Номер для входа по коду (+7...)") },
+                        label = { Text(s.waPhoneLabel) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -2182,39 +2275,43 @@ private fun ConnectionsScreen(
                             onClick = {
                                 scope.launch {
                                     waBusy = true
-                                    waFeedback = "Запрашиваю 8-значный код привязки WhatsApp..."
+                                    waIsError = false
+                                    waFeedback = s.waRequestingCode
                                     bridge.pairWhatsAppByPhone(waPhone)
                                         .onSuccess { code ->
-                                            waFeedback = "Введите этот код в WhatsApp → Связанные устройства → Связать по номеру телефона"
+                                            waIsError = false
+                                            waFeedback = s.waEnterCodeHint
                                             if (code.isNotBlank()) {
                                                 clipboard.setText(AnnotatedString(code.replace("-", "")))
                                             }
                                             refresh()
                                         }
-                                        .onFailure { waFeedback = "Ошибка WhatsApp: ${it.message}" }
+                                        .onFailure { waIsError = true; waFeedback = s.waErrorPrefix(it.message.orEmpty()) }
                                     waBusy = false
                                 }
                             },
                         ) {
-                            Text(if (waBusy) "Запрашиваю..." else "Код привязки (без QR)")
+                            Text(if (waBusy) s.requestingEllipsis else s.waPairingCodeButton)
                         }
                         OutlinedButton(
                             enabled = !waBusy,
                             onClick = {
                                 scope.launch {
                                     waBusy = true
-                                    waFeedback = "Запрашиваю QR-код WhatsApp..."
+                                    waIsError = false
+                                    waFeedback = s.waRequestingQr
                                     bridge.startWhatsAppLogin()
                                         .onSuccess {
-                                            waFeedback = "Отсканируйте QR-код в WhatsApp → Связанные устройства"
+                                            waIsError = false
+                                            waFeedback = s.waScanQrHint
                                             refresh()
                                         }
-                                        .onFailure { waFeedback = "Ошибка WhatsApp: ${it.message}" }
+                                        .onFailure { waIsError = true; waFeedback = s.waErrorPrefix(it.message.orEmpty()) }
                                     waBusy = false
                                 }
                             },
                         ) {
-                            Text("Показать QR-код")
+                            Text(s.showQrCodeButton)
                         }
                     }
 
@@ -2236,9 +2333,10 @@ private fun ConnectionsScreen(
                                 )
                                 OutlinedButton(onClick = {
                                     clipboard.setText(AnnotatedString(waPairCode.replace("-", "")))
-                                    waFeedback = "Код $waPairCode скопирован в буфер обмена"
+                                    waIsError = false
+                                    waFeedback = s.codeCopiedToClipboard(waPairCode)
                                 }) {
-                                    Text("Копировать")
+                                    Text(s.copyButton)
                                 }
                             }
                         }
@@ -2255,7 +2353,7 @@ private fun ConnectionsScreen(
                         }
                         if (onShareQrPng != null) {
                             OutlinedButton(onClick = { onShareQrPng(waQrBase64, "WhatsApp QR") }) {
-                                Text("Поделиться QR-кодом")
+                                Text(s.shareQrCodeButton)
                             }
                         }
                     }
@@ -2264,7 +2362,7 @@ private fun ConnectionsScreen(
                         Text(
                             text = msg,
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (msg.startsWith("Ошибка")) {
+                            color = if (waIsError) {
                                 MaterialTheme.colorScheme.error
                             } else {
                                 MaterialTheme.colorScheme.primary
@@ -2296,15 +2394,15 @@ private fun ConnectionsScreen(
                     OutlinedButton(onClick = {
                         scope.launch {
                             bridge.logout(MessengerPlatform.TELEGRAM)
-                                .onSuccess { infoText = "Telegram отключён"; refresh() }
+                                .onSuccess { infoText = s.tgDisconnected; refresh() }
                                 .onFailure { errorText = it.message }
                         }
                     }) {
-                        Text("Отключить Telegram")
+                        Text(s.disconnectTelegram)
                     }
                 } else {
                     Text(
-                        "Получите личные api_id и api_hash на my.telegram.org (сохраняются только локально).",
+                        s.tgApiHint,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -2327,7 +2425,7 @@ private fun ConnectionsScreen(
                     OutlinedTextField(
                         value = tgPhone,
                         onValueChange = { tgPhone = it },
-                        label = { Text("Номер телефона (+7...)") },
+                        label = { Text(s.tgPhoneLabel) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -2337,13 +2435,13 @@ private fun ConnectionsScreen(
                             val id = tgApiId.toIntOrNull() ?: 0
                             bridge.startTelegramLogin(id, tgApiHash, tgPhone)
                                 .onSuccess {
-                                    infoText = "Код отправлен в Telegram! Введите его ниже."
+                                    infoText = s.tgCodeSentHint
                                     refresh()
                                 }
                                 .onFailure { errorText = it.message }
                         }
                     }) {
-                        Text("Получить код")
+                        Text(s.getCodeButton)
                     }
 
                     if (tgState == "WAITING_CODE") {
@@ -2351,14 +2449,14 @@ private fun ConnectionsScreen(
                             OutlinedTextField(
                                 value = tgCode,
                                 onValueChange = { tgCode = it },
-                                label = { Text("Код из Telegram") },
+                                label = { Text(s.tgCodeLabel) },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
                             )
                             OutlinedTextField(
                                 value = tgPassword,
                                 onValueChange = { tgPassword = it },
-                                label = { Text("2FA пароль (если есть)") },
+                                label = { Text(s.tg2faPasswordLabel) },
                                 singleLine = true,
                                 visualTransformation = PasswordVisualTransformation(),
                                 modifier = Modifier.weight(1f),
@@ -2369,7 +2467,7 @@ private fun ConnectionsScreen(
                                 errorText = null
                                 bridge.submitTelegramCode(tgCode, tgPassword)
                                     .onSuccess {
-                                        infoText = "Telegram успешно подключён!"
+                                        infoText = s.tgConnectedSuccess
                                         tgCode = ""
                                         tgPassword = ""
                                         refresh()
@@ -2377,7 +2475,7 @@ private fun ConnectionsScreen(
                                     .onFailure { errorText = it.message }
                             }
                         }) {
-                            Text("Подтвердить вход")
+                            Text(s.confirmLoginButton)
                         }
                     }
                 }
@@ -2406,16 +2504,15 @@ private fun ConnectionsScreen(
                     OutlinedButton(onClick = {
                         scope.launch {
                             bridge.logout(MessengerPlatform.MAX)
-                                .onSuccess { maxFeedback = "MAX отключён"; refresh() }
-                                .onFailure { maxFeedback = "Ошибка MAX: ${it.message}" }
+                                .onSuccess { maxIsError = false; maxFeedback = s.maxDisconnected; refresh() }
+                                .onFailure { maxIsError = true; maxFeedback = s.maxErrorPrefix(it.message.orEmpty()) }
                         }
                     }) {
-                        Text("Отключить MAX")
+                        Text(s.disconnectMax)
                     }
                 } else {
                     Text(
-                        "MAX блокирует SMS-вход антибот-проверкой, поэтому используется вход по QR-коду (как в web.max.ru). " +
-                            "На телефоне нажмите «Поделиться QR-кодом», отправьте картинку на компьютер/второй экран и отсканируйте в MAX → Настройки → Устройства → Привязать устройство.",
+                        s.maxQrHint,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -2428,25 +2525,28 @@ private fun ConnectionsScreen(
                             onClick = {
                                 scope.launch {
                                     maxBusy = true
-                                    maxFeedback = "Запрашиваю QR-код MAX..."
+                                    maxIsError = false
+                                    maxFeedback = s.maxRequestingQr
                                     errorText = null
                                     bridge.startMaxQrLogin()
                                         .onSuccess {
-                                            maxFeedback = "Отсканируйте QR-код в приложении MAX (Настройки → Устройства)"
+                                            maxIsError = false
+                                            maxFeedback = s.maxScanQrHint
                                             refresh()
                                         }
                                         .onFailure {
-                                            maxFeedback = "Ошибка MAX: ${it.message}"
+                                            maxIsError = true
+                                            maxFeedback = s.maxErrorPrefix(it.message.orEmpty())
                                         }
                                     maxBusy = false
                                 }
                             },
                         ) {
-                            Text(if (maxBusy) "Запрашиваю..." else "Подключить MAX по QR-коду")
+                            Text(if (maxBusy) s.requestingEllipsis else s.connectMaxQrButton)
                         }
                         if (onShareQrPng != null && maxQrBase64.isNotBlank() && maxState == "WAITING_QR") {
                             OutlinedButton(onClick = { onShareQrPng(maxQrBase64, "MAX QR") }) {
-                                Text("Поделиться QR-кодом")
+                                Text(s.shareQrCodeButton)
                             }
                         }
                     }
@@ -2466,7 +2566,7 @@ private fun ConnectionsScreen(
                         Text(
                             text = msg,
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (msg.startsWith("Ошибка")) {
+                            color = if (maxIsError) {
                                 MaterialTheme.colorScheme.error
                             } else {
                                 MaterialTheme.colorScheme.primary
@@ -2482,18 +2582,17 @@ private fun ConnectionsScreen(
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Синхронизация базы (Google Диск / sync_data.json)",
+                        s.syncCardTitle,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        "Объединяет контакты, группы и предпочтения между Mac и Android по UUID и времени правки (Last-Write-Wins). " +
-                            "Сессии мессенджеров остаются строго локальными на каждом устройстве.",
+                        s.syncCardDescription,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        text = "Файл синхронизации: ${syncPathLabel ?: "не выбран"}",
+                        text = s.syncFileLabel(syncPathLabel),
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
                     )
@@ -2512,27 +2611,27 @@ private fun ConnectionsScreen(
                                     }
                                     .onFailure { err ->
                                         syncIsError = true
-                                        syncStatusText = "Ошибка синхронизации: ${err.message}"
+                                        syncStatusText = s.syncErrorPrefix(err.message.orEmpty())
                                     }
                             },
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
-                            Text("Синхронизировать сейчас")
+                            Text(s.syncNowButton)
                         }
                         OutlinedButton(onClick = {
                             syncStorage.chooseExistingFile { res ->
                                 res.onSuccess { label ->
                                     syncPathLabel = label
                                     syncIsError = false
-                                    syncStatusText = "Файл выбран. Нажмите «Синхронизировать сейчас»."
+                                    syncStatusText = s.syncFileSelectedHint
                                 }.onFailure { err ->
                                     syncIsError = true
-                                    syncStatusText = "Ошибка: ${err.message}"
+                                    syncStatusText = s.errorPrefix(err.message.orEmpty())
                                 }
                             }
                         }) {
-                            Text("Выбрать sync_data.json")
+                            Text(s.chooseSyncFileButton)
                         }
                         OutlinedButton(onClick = {
                             syncStorage.createNewFile { res ->
@@ -2546,15 +2645,15 @@ private fun ConnectionsScreen(
                                         }
                                         .onFailure { err ->
                                             syncIsError = true
-                                            syncStatusText = "Ошибка: ${err.message}"
+                                            syncStatusText = s.errorPrefix(err.message.orEmpty())
                                         }
                                 }.onFailure { err ->
                                     syncIsError = true
-                                    syncStatusText = "Ошибка: ${err.message}"
+                                    syncStatusText = s.errorPrefix(err.message.orEmpty())
                                 }
                             }
                         }) {
-                            Text("Создать на Диске")
+                            Text(s.createOnDriveButton)
                         }
                     }
                     syncStatusText?.let { msg ->

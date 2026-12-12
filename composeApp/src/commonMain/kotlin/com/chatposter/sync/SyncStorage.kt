@@ -1,6 +1,7 @@
 package com.chatposter.sync
 
 import com.chatposter.db.ChatPosterRepository
+import com.chatposter.i18n.AppLocalization
 
 /**
  * Platform abstraction for reading/writing `sync_data.json`
@@ -26,7 +27,7 @@ object SyncCoordinator {
         if (remoteRaw.isNullOrBlank()) {
             val encoded = SyncEngine.encode(local)
             storage.writeJson(encoded).getOrThrow()
-            return@runCatching "Первый экспорт выполнен (${local.recipients.size} контактов, ${local.audienceGroups.size} групп)."
+            return@runCatching AppLocalization.strings.syncFirstExportDone(local.recipients.size, local.audienceGroups.size)
         }
 
         val remote = SyncEngine.decode(remoteRaw)
@@ -38,10 +39,14 @@ object SyncCoordinator {
 
         val s = outcome.stats
         if (s.totalChanges == 0) {
-            "Синхронизировано: база актуальна (локальные изменения записаны в sync_data.json)."
+            AppLocalization.strings.syncUpToDate
         } else {
-            "Синхронизировано (слияние): контактов +${s.recipientsUpdated}, групп +${s.groupsUpdated}, " +
-                "каналов +${s.channelsUpdated}, связей +${s.linksUpdated}."
+            AppLocalization.strings.syncMergedStats(
+                s.recipientsUpdated,
+                s.groupsUpdated,
+                s.channelsUpdated,
+                s.linksUpdated,
+            )
         }
     }
 }

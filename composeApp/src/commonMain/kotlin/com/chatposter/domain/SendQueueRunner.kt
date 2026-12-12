@@ -3,6 +3,7 @@ package com.chatposter.domain
 import com.chatposter.bridge.MessengerBridge
 import com.chatposter.bridge.UploadedMedia
 import com.chatposter.db.ChatPosterRepository
+import com.chatposter.i18n.AppLocalization
 import kotlinx.coroutines.delay
 import kotlin.random.Random
 
@@ -68,7 +69,7 @@ object SendQueueRunner {
         if (attachments.isNotEmpty()) {
             val filePaths = attachments.map { it.localPath }
             for (platform in platformsInvolved) {
-                emit("Загрузка медиа (${attachments.size} шт.) в ${platform.label} (один раз)...", true)
+                emit(AppLocalization.strings.sendUploadingMedia(attachments.size, platform.label), true)
                 val res = bridge.uploadMedia(platform, filePaths)
                 res.onSuccess { uploadedByPlatform[platform] = it }
                     .onFailure { uploadErrorsByPlatform[platform] = it.message ?: it.toString() }
@@ -89,22 +90,22 @@ object SendQueueRunner {
 
             val uploadErr = uploadErrorsByPlatform[platform]
             if (uploadErr != null) {
-                states[i] = item.copy(status = SendItemStatus.FAILED, error = "Ошибка загрузки медиа: $uploadErr")
+                states[i] = item.copy(status = SendItemStatus.FAILED, error = AppLocalization.strings.sendMediaUploadError(uploadErr))
                 repository.logSendResult(batchId, item.target.recipient.id, platform, "FAILED", uploadErr)
-                emit("Отправка (${i + 1}/${states.size})...", true)
+                emit(AppLocalization.strings.sendProgressStep(i + 1, states.size), true)
                 continue
             }
 
             if (chatId.isBlank()) {
-                val msg = "Не задан chat_id или номер телефона для ${platform.label}"
+                val msg = AppLocalization.strings.sendMissingChatIdOrPhone(platform.label)
                 states[i] = item.copy(status = SendItemStatus.FAILED, error = msg)
                 repository.logSendResult(batchId, item.target.recipient.id, platform, "FAILED", msg)
-                emit("Отправка (${i + 1}/${states.size})...", true)
+                emit(AppLocalization.strings.sendProgressStep(i + 1, states.size), true)
                 continue
             }
 
             states[i] = item.copy(status = SendItemStatus.SENDING)
-            emit("Отправка в ${platform.label}: ${item.target.recipient.name} (${i + 1}/${states.size})...", true)
+            emit(AppLocalization.strings.sendToRecipientStep(platform.label, item.target.recipient.name, i + 1, states.size), true)
 
             val result = bridge.sendPost(
                 platform = platform,
@@ -122,7 +123,7 @@ object SendQueueRunner {
                 repository.logSendResult(batchId, item.target.recipient.id, platform, "FAILED", msg)
             }
 
-            emit("Отправка (${i + 1}/${states.size})...", true)
+            emit(AppLocalization.strings.sendProgressStep(i + 1, states.size), true)
 
             // Human-like delay between sends (2.0 - 4.0 sec), skip after last item
             if (i < states.lastIndex) {
@@ -130,6 +131,6 @@ object SendQueueRunner {
             }
         }
 
-        emit("Готово: отправлено ${states.count { it.status == SendItemStatus.SENT }} из ${states.size}", false)
+        emit(AppLocalization.strings.sendFinished(states.count { it.status == SendItemStatus.SENT }, states.size), false)
     }
 }
