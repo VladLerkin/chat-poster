@@ -70,6 +70,34 @@ data class MediaAttachment(
     val isVideo: Boolean,
 )
 
+sealed interface PostBlock {
+    val id: String
+
+    data class Text(
+        override val id: String,
+        val markdown: String = "",
+    ) : PostBlock
+
+    data class Media(
+        override val id: String,
+        val attachments: List<MediaAttachment> = emptyList(),
+    ) : PostBlock
+}
+
+fun List<PostBlock>.nonEmptyBlocks(): List<PostBlock> = filter { block ->
+    when (block) {
+        is PostBlock.Text -> block.markdown.isNotBlank()
+        is PostBlock.Media -> block.attachments.isNotEmpty()
+    }
+}
+
+fun List<PostBlock>.allAttachments(): List<MediaAttachment> =
+    filterIsInstance<PostBlock.Media>()
+        .flatMap { it.attachments }
+        .distinctBy { it.localPath }
+
+fun List<PostBlock>.hasSendableContent(): Boolean = nonEmptyBlocks().isNotEmpty()
+
 data class DeliveryTarget(
     val recipient: Recipient,
     val platform: MessengerPlatform,

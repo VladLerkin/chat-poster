@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/gotd/td/session"
@@ -497,43 +498,83 @@ func (c *Connector) SendPost(ctx context.Context, chatID, htmlText string, media
 	}
 
 	sender := message.NewSender(cli.API()).To(peer)
-	styled := html.String(nil, htmlText)
+	hasText := strings.TrimSpace(htmlText) != ""
+	var styled message.StyledTextOption
+	if hasText {
+		styled = html.String(nil, htmlText)
+	}
 
 	if len(media) == 0 {
+		if !hasText {
+			return nil
+		}
 		_, err := sender.StyledText(ctx, styled)
 		return err
 	}
 
-	if len(media) == 1 {
-		c.mu.RLock()
-		entry, ok := c.uploads[media[0].Handle]
-		c.mu.RUnlock()
-		if !ok {
-			return fmt.Errorf("uploaded Telegram media handle not found: %s", media[0].Handle)
+	// Telegram limits albums (SendMultiMedia) to 10 items max; chunk larger blocks in order.
+	const maxAlbumSize = 10
+	for start := 0; start < len(media); start += maxAlbumSize {
+		end := start + maxAlbumSize
+		if end > len(media) {
+			end = len(media)
 		}
-		_, err := sender.Media(ctx, message.Media(entry.inputMedia, styled))
-		return err
-	}
+		chunk := media[start:end]
 
-	// Multiple photos/videos -> send as a single Telegram album (SendMultiMedia)
-	items := make([]message.MultiMediaOption, 0, len(media))
-	for idx, m := range media {
-		c.mu.RLock()
-		entry, ok := c.uploads[m.Handle]
-		c.mu.RUnlock()
-		if !ok {
-			return fmt.Errorf("uploaded Telegram media handle not found: %s", m.Handle)
+		if len(chunk) == 1 {
+			c.mu.RLock()
+			entry, ok := c.uploads[chunk[0].Handle]
+			c.mu.RUnlock()
+			if !ok {
+				return fmt.Errorf("uploaded Telegram media handle not found: %s", chunk[0].Handle)
+			}
+			var opt message.MediaOption
+			if start == 0 && hasText {
+				opt = message.Media(entry.inputMedia, styled)
+			} else {
+				opt = message.Media(entry.inputMedia)
+			}
+			if _, err := sender.Media(ctx, opt); err != nil {
+				return err
+			}
+		} else {
+			items := make([]message.MultiMediaOption, 0, len(chunk))
+			for idx, m := range chunk {
+				c.mu.RLock()
+				entry, ok := c.uploads[m.Handle]
+				c.mu.RUnlock()
+				if !ok {
+					return fmt.Errorf("uploaded Telegram media handle not found: %s", m.Handle)
+				}
+				var caption []message.StyledTextOption
+				if start == 0 && idx == 0 && hasText {
+					caption = []message.StyledTextOption{styled}
+				}
+				if entry.inputPhoto != nil {
+					items = append(items, message.Photo(entry.inputPhoto, caption...))
+				} else if entry.inputDoc != nil {
+					items = append(items, message.Document(entry.inputDoc, caption...))
+				}
+			}
+			if len(items) == 1 {
+				// Fallback if any entry wasn't photo/doc
+				if _, err := sender.Album(ctx, items[0]); err != nil {
+					return err
+				}
+			} else if len(items) > 1 {
+				if _, err := sender.Album(ctx, items[0], items[1:]...); err != nil {
+					return err
+				}
+			}
 		}
-		var caption []message.StyledTextOption
-		if idx == 0 {
-			caption = []message.StyledTextOption{styled}
-		}
-		if entry.inputPhoto != nil {
-			items = append(items, message.Photo(entry.inputPhoto, caption...))
-		} else if entry.inputDoc != nil {
-			items = append(items, message.Document(entry.inputDoc, caption...))
+
+		if end < len(media) {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(300 * time.Millisecond):
+			}
 		}
 	}
-	_, err = sender.Album(ctx, items[0], items[1:]...)
-	return err
+	return nil
 }

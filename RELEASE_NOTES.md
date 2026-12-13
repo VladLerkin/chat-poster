@@ -4,7 +4,12 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (December 2026)
 
-**v1.0.14** (2026-12-12) — Current release
+**v1.0.15** (2026-12-13) — Current release
+
+* **Block-Based Narrative Post Composer (`PostBlock.Text` & `PostBlock.Media`):** Replaced the single text+attachments form with an ordered list of text and media blocks so posts can freely alternate text, photo/video groups, and follow-up text (`Text → Media → Text → Media → Text`). Supports adding/removing blocks, reordering blocks (`↑`/`↓`), reordering media items inside a block (`←`/`→`), per-block Markdown formatting + emoji picker, ordered platform preview, and Android Gallery Share creating new blocks.
+* **Ordered Multi-Block Delivery Across All Messengers:** Updated `SendQueueRunner` to upload all unique media across blocks once per platform and deliver each block sequentially in exact order per recipient with inter-block ordering pauses and per-block progress/error reporting. Hardened Go connectors with Telegram 10-item album chunking, WhatsApp empty-caption cleanup + inter-media ordering delay, and strictly monotonic MAX `cid` generation.
+
+**v1.0.14** (2026-12-12)
 
 * **English Localization & Language Switcher (Desktop & Android):** Added full English translation alongside Russian (`AppStrings` + `LocalStrings`) covering all screens, dialogs, broadcast progress, Google Drive sync, auto-updater messages, and Android notifications.
 * **System Locale Auto-Detection & Persistence:** Automatically selects Russian when the device/OS language is Russian (`ru`) and defaults to English for all other system locales. Added a one-tap `RU` / `EN` switcher in the top app bar and an explicit **Русский / English** selector in the **Connections** tab, persisted locally on both Desktop (`~/.chat-poster/language.txt`) and Android (`SharedPreferences`).

@@ -1,5 +1,11 @@
 package com.chatposter.domain
 
+import com.chatposter.bridge.EngineStatus
+import com.chatposter.bridge.MessengerBridge
+import com.chatposter.bridge.PhoneCheckResult
+import com.chatposter.bridge.RemoteChat
+import com.chatposter.bridge.UploadedMedia
+import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -81,5 +87,172 @@ class DomainLogicTest {
         assertEquals(1, plan.countByPlatform[MessengerPlatform.MAX])
         assertEquals(null, plan.countByPlatform[MessengerPlatform.TELEGRAM])
         assertTrue(plan.skippedRecipients.isEmpty())
+    }
+
+    private data class SentCall(
+        val platform: MessengerPlatform,
+        val chatId: String,
+        val text: String,
+        val mediaPaths: List<String>,
+    )
+
+    private class FakeBridge(
+        private val failOnCallIndex: Int? = null,
+    ) : MessengerBridge {
+        val uploadCalls = mutableListOf<Pair<MessengerPlatform, List<String>>>()
+        val sentCalls = mutableListOf<SentCall>()
+
+        override suspend fun getStatus(): Result<EngineStatus> = error("unused")
+        override suspend fun startWhatsAppLogin(): Result<String> = error("unused")
+        override suspend fun pairWhatsAppByPhone(phone: String): Result<String> = error("unused")
+        override suspend fun startTelegramLogin(apiId: Int, apiHash: String, phone: String): Result<Unit> = error("unused")
+        override suspend fun submitTelegramCode(code: String, password: String): Result<Unit> = error("unused")
+        override suspend fun startMaxQrLogin(): Result<String> = error("unused")
+        override suspend fun startMaxLogin(phone: String): Result<Unit> = error("unused")
+        override suspend fun submitMaxCode(code: String): Result<Unit> = error("unused")
+        override suspend fun logout(platform: MessengerPlatform): Result<Unit> = error("unused")
+        override suspend fun getChats(platform: MessengerPlatform): Result<List<RemoteChat>> = error("unused")
+        override suspend fun checkPhones(platform: MessengerPlatform, phones: List<String>): Result<List<PhoneCheckResult>> = error("unused")
+
+        override suspend fun uploadMedia(platform: MessengerPlatform, filePaths: List<String>): Result<List<UploadedMedia>> {
+            uploadCalls += platform to filePaths
+            return Result.success(
+                filePaths.mapIndexed { idx, p ->
+                    UploadedMedia(localPath = p, handle = "${platform.name}-$idx", mimeType = "image/jpeg", isVideo = p.endsWith(".mp4"))
+                }
+            )
+        }
+
+        override suspend fun sendPost(
+            platform: MessengerPlatform,
+            chatId: String,
+            formattedText: String,
+            media: List<UploadedMedia>,
+        ): Result<Unit> {
+            val callIdx = sentCalls.size
+            sentCalls += SentCall(platform, chatId, formattedText, media.map { it.localPath })
+            if (failOnCallIndex != null && callIdx == failOnCallIndex) {
+                return Result.failure(RuntimeException("simulated network error"))
+            }
+            return Result.success(Unit)
+        }
+
+        override fun shutdown() = Unit
+    }
+
+    private fun target(id: String, name: String, platform: MessengerPlatform, chatId: String): DeliveryTarget {
+        val ch = RecipientChannel("ch-$id-$platform", id, platform, chatId, name, isAvailable = true, isEnabled = true, updatedAt = 1L)
+        val r = Recipient(id, name, null, false, null, "", mapOf(platform to ch), emptySet(), 1L)
+        return DeliveryTarget(r, platform, ch)
+    }
+
+    @Test
+    fun sendQueueRunnerPreservesBlockOrderAcrossPlatformsAndRecipients() = runBlocking {
+        val bridge = FakeBridge()
+        val blocks = listOf(
+            PostBlock.Text("b1", "**Начало**"),
+            PostBlock.Text("empty-text", "   "),
+            PostBlock.Media(
+                "b2",
+                listOf(
+                    MediaAttachment("/p/1.jpg", "1.jpg", isVideo = false),
+                    MediaAttachment("/p/2.jpg", "2.jpg", isVideo = false),
+                ),
+            ),
+            PostBlock.Media("empty-media", emptyList()),
+            PostBlock.Text("b3", "Середина"),
+            PostBlock.Media(
+                "b4",
+                listOf(
+                    MediaAttachment("/p/3.mp4", "3.mp4", isVideo = true),
+                    MediaAttachment("/p/1.jpg", "1.jpg", isVideo = false), // duplicate path reused
+                ),
+            ),
+            PostBlock.Text("b5", "Финал"),
+        )
+
+        val targets = listOf(
+            target("r1", "Анна", MessengerPlatform.TELEGRAM, "tg-1"),
+            target("r2", "Борис", MessengerPlatform.WHATSAPP, "wa-2"),
+        )
+
+        var lastProgress: SendBatchProgress? = null
+        SendQueueRunner.run(
+            targets = targets,
+            blocks = blocks,
+            bridge = bridge,
+            repository = null,
+            onProgress = { lastProgress = it },
+            blockDelayMs = { 0L },
+            targetDelayMs = { 0L },
+        )
+
+        // Media uploaded once per platform with deduplicated paths
+        assertEquals(2, bridge.uploadCalls.size)
+        assertEquals(MessengerPlatform.TELEGRAM to listOf("/p/1.jpg", "/p/2.jpg", "/p/3.mp4"), bridge.uploadCalls[0])
+        assertEquals(MessengerPlatform.WHATSAPP to listOf("/p/1.jpg", "/p/2.jpg", "/p/3.mp4"), bridge.uploadCalls[1])
+
+        // 5 non-empty blocks * 2 targets = 10 calls in exact narrative order per recipient
+        assertEquals(
+            listOf(
+                SentCall(MessengerPlatform.TELEGRAM, "tg-1", "<b>Начало</b>", emptyList()),
+                SentCall(MessengerPlatform.TELEGRAM, "tg-1", "", listOf("/p/1.jpg", "/p/2.jpg")),
+                SentCall(MessengerPlatform.TELEGRAM, "tg-1", "Середина", emptyList()),
+                SentCall(MessengerPlatform.TELEGRAM, "tg-1", "", listOf("/p/3.mp4", "/p/1.jpg")),
+                SentCall(MessengerPlatform.TELEGRAM, "tg-1", "Финал", emptyList()),
+                SentCall(MessengerPlatform.WHATSAPP, "wa-2", "*Начало*", emptyList()),
+                SentCall(MessengerPlatform.WHATSAPP, "wa-2", "", listOf("/p/1.jpg", "/p/2.jpg")),
+                SentCall(MessengerPlatform.WHATSAPP, "wa-2", "Середина", emptyList()),
+                SentCall(MessengerPlatform.WHATSAPP, "wa-2", "", listOf("/p/3.mp4", "/p/1.jpg")),
+                SentCall(MessengerPlatform.WHATSAPP, "wa-2", "Финал", emptyList()),
+            ),
+            bridge.sentCalls,
+        )
+
+        assertEquals(2, lastProgress?.sentCount)
+        assertEquals(0, lastProgress?.failedCount)
+        assertFalse(lastProgress?.isRunning ?: true)
+    }
+
+    @Test
+    fun sendQueueRunnerStopsFailedRecipientMidNarrativeAndContinuesToNext() = runBlocking {
+        // Fail on call index 1 (block 2 of recipient 1)
+        val bridge = FakeBridge(failOnCallIndex = 1)
+        val blocks = listOf(
+            PostBlock.Text("b1", "Привет"),
+            PostBlock.Media("b2", listOf(MediaAttachment("/p/1.jpg", "1.jpg", isVideo = false))),
+            PostBlock.Text("b3", "Конец"),
+        )
+        val targets = listOf(
+            target("r1", "Анна", MessengerPlatform.MAX, "max-1"),
+            target("r2", "Борис", MessengerPlatform.MAX, "max-2"),
+        )
+
+        var lastProgress: SendBatchProgress? = null
+        SendQueueRunner.run(
+            targets = targets,
+            blocks = blocks,
+            bridge = bridge,
+            repository = null,
+            onProgress = { lastProgress = it },
+            blockDelayMs = { 0L },
+            targetDelayMs = { 0L },
+        )
+
+        // Recipient 1 stops after block 2 fails (does NOT send block 3); Recipient 2 gets all 3 blocks
+        assertEquals(
+            listOf(
+                SentCall(MessengerPlatform.MAX, "max-1", "Привет", emptyList()),
+                SentCall(MessengerPlatform.MAX, "max-1", "", listOf("/p/1.jpg")),
+                SentCall(MessengerPlatform.MAX, "max-2", "Привет", emptyList()),
+                SentCall(MessengerPlatform.MAX, "max-2", "", listOf("/p/1.jpg")),
+                SentCall(MessengerPlatform.MAX, "max-2", "Конец", emptyList()),
+            ),
+            bridge.sentCalls,
+        )
+        assertEquals(1, lastProgress?.sentCount)
+        assertEquals(1, lastProgress?.failedCount)
+        assertEquals(SendItemStatus.FAILED, lastProgress?.items?.get(0)?.status)
+        assertEquals(SendItemStatus.SENT, lastProgress?.items?.get(1)?.status)
     }
 }

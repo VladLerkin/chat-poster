@@ -524,16 +524,16 @@ func (c *Connector) SendPost(ctx context.Context, chatID, text string, media []p
 			return fmt.Errorf("uploaded media handle not found: %s", m.Handle)
 		}
 
-		caption := ""
-		if idx == 0 {
-			caption = text
+		var captionPtr *string
+		if idx == 0 && strings.TrimSpace(text) != "" {
+			captionPtr = proto.String(text)
 		}
 
 		var msg *waE2E.Message
 		if entry.isVideo {
 			msg = &waE2E.Message{
 				VideoMessage: &waE2E.VideoMessage{
-					Caption:       proto.String(caption),
+					Caption:       captionPtr,
 					Mimetype:      proto.String(entry.mimeType),
 					URL:           proto.String(entry.resp.URL),
 					DirectPath:    proto.String(entry.resp.DirectPath),
@@ -546,7 +546,7 @@ func (c *Connector) SendPost(ctx context.Context, chatID, text string, media []p
 		} else if strings.HasPrefix(entry.mimeType, "image/") {
 			msg = &waE2E.Message{
 				ImageMessage: &waE2E.ImageMessage{
-					Caption:       proto.String(caption),
+					Caption:       captionPtr,
 					Mimetype:      proto.String(entry.mimeType),
 					URL:           proto.String(entry.resp.URL),
 					DirectPath:    proto.String(entry.resp.DirectPath),
@@ -559,7 +559,7 @@ func (c *Connector) SendPost(ctx context.Context, chatID, text string, media []p
 		} else {
 			msg = &waE2E.Message{
 				DocumentMessage: &waE2E.DocumentMessage{
-					Caption:       proto.String(caption),
+					Caption:       captionPtr,
 					FileName:      proto.String(entry.fileName),
 					Mimetype:      proto.String(entry.mimeType),
 					URL:           proto.String(entry.resp.URL),
@@ -574,6 +574,14 @@ func (c *Connector) SendPost(ctx context.Context, chatID, text string, media []p
 
 		if _, err := cli.SendMessage(ctx, jid, msg); err != nil {
 			return err
+		}
+
+		if idx < len(media)-1 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(150 * time.Millisecond):
+			}
 		}
 	}
 	return nil

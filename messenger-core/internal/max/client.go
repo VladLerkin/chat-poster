@@ -76,6 +76,7 @@ type Connector struct {
 	conn      *websocket.Conn
 	cancelRun context.CancelFunc
 	seq       atomic.Int64
+	lastCID   atomic.Int64
 
 	pendingMu sync.Mutex
 	pending   map[int64]chan wsFrame
@@ -1027,13 +1028,26 @@ func (c *Connector) SendPost(ctx context.Context, chatIDStr, text string, media 
 		"chatId": chatID,
 		"message": map[string]any{
 			"text":     text,
-			"cid":      time.Now().UnixMilli(),
+			"cid":      c.nextCID(),
 			"elements": []any{},
 			"attaches": attaches,
 		},
 		"notify": true,
 	})
 	return err
+}
+
+func (c *Connector) nextCID() int64 {
+	for {
+		prev := c.lastCID.Load()
+		next := time.Now().UnixMilli()
+		if next <= prev {
+			next = prev + 1
+		}
+		if c.lastCID.CompareAndSwap(prev, next) {
+			return next
+		}
+	}
 }
 
 type maxContactInfo struct {

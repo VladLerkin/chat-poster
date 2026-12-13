@@ -23,8 +23,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
@@ -56,6 +60,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
@@ -98,11 +103,14 @@ import com.chatposter.domain.DeliveryPlanner
 import com.chatposter.domain.MarkdownConverter
 import com.chatposter.domain.MediaAttachment
 import com.chatposter.domain.MessengerPlatform
+import com.chatposter.domain.PostBlock
 import com.chatposter.domain.PreferenceProfile
 import com.chatposter.domain.Recipient
 import com.chatposter.domain.SendBatchProgress
 import com.chatposter.domain.SendItemStatus
 import com.chatposter.domain.SendQueueRunner
+import com.chatposter.domain.allAttachments
+import com.chatposter.domain.nonEmptyBlocks
 import com.chatposter.i18n.AppLanguage
 import com.chatposter.i18n.AppLocalization
 import com.chatposter.i18n.AppStrings
@@ -165,8 +173,9 @@ fun ChatPosterApp(
 
     var activeTab by remember { mutableStateOf(AppTab.COMPOSER) }
     var preselectedGroupIds by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var postField by remember { mutableStateOf(TextFieldValue("")) }
-    var attachments by remember { mutableStateOf<List<MediaAttachment>>(emptyList()) }
+    var postBlocks by remember {
+        mutableStateOf<List<PostBlock>>(listOf(PostBlock.Text(id = ChatPosterRepository.newId())))
+    }
     var groups by remember { mutableStateOf<List<AudienceGroup>>(emptyList()) }
     var profiles by remember { mutableStateOf<List<PreferenceProfile>>(emptyList()) }
     var recipients by remember { mutableStateOf<List<Recipient>>(emptyList()) }
@@ -176,14 +185,33 @@ fun ChatPosterApp(
 
     LaunchedEffect(incomingSharedMedia, incomingSharedText) {
         if (incomingSharedMedia.isNotEmpty() || !incomingSharedText.isNullOrBlank()) {
-            if (incomingSharedMedia.isNotEmpty()) {
-                attachments = (attachments + incomingSharedMedia).distinctBy { it.localPath }
-            }
+            var updated = postBlocks
+            val isSingleEmptyText = updated.size == 1 &&
+                updated.first() is PostBlock.Text &&
+                (updated.first() as PostBlock.Text).markdown.isBlank()
+
             if (!incomingSharedText.isNullOrBlank()) {
-                val cur = postField.text
-                val combined = if (cur.isBlank()) incomingSharedText else "$cur\n$incomingSharedText"
-                postField = TextFieldValue(combined, TextRange(combined.length))
+                updated = if (isSingleEmptyText) {
+                    listOf((updated.first() as PostBlock.Text).copy(markdown = incomingSharedText))
+                } else {
+                    updated + PostBlock.Text(
+                        id = ChatPosterRepository.newId(),
+                        markdown = incomingSharedText,
+                    )
+                }
             }
+            if (incomingSharedMedia.isNotEmpty()) {
+                val uniqueMedia = incomingSharedMedia.distinctBy { it.localPath }
+                val stillSingleEmptyText = updated.size == 1 &&
+                    updated.first() is PostBlock.Text &&
+                    (updated.first() as PostBlock.Text).markdown.isBlank()
+                updated = if (stillSingleEmptyText) {
+                    listOf(PostBlock.Media(id = ChatPosterRepository.newId(), attachments = uniqueMedia))
+                } else {
+                    updated + PostBlock.Media(id = ChatPosterRepository.newId(), attachments = uniqueMedia)
+                }
+            }
+            postBlocks = updated
             activeTab = AppTab.COMPOSER
             onIncomingShareConsumed()
         }
@@ -343,10 +371,8 @@ fun ChatPosterApp(
                         profiles = profiles,
                         selectedGroupIds = preselectedGroupIds,
                         onSelectedGroupIdsChange = { preselectedGroupIds = it },
-                        postField = postField,
-                        onPostFieldChange = { postField = it },
-                        attachments = attachments,
-                        onAttachmentsChange = { attachments = it },
+                        blocks = postBlocks,
+                        onBlocksChange = { postBlocks = it },
                         bridge = bridge,
                         repository = repository,
                         onPickMedia = onPickMedia,
@@ -579,10 +605,8 @@ private fun ComposerScreen(
     profiles: List<PreferenceProfile>,
     selectedGroupIds: Set<String>,
     onSelectedGroupIdsChange: (Set<String>) -> Unit,
-    postField: TextFieldValue,
-    onPostFieldChange: (TextFieldValue) -> Unit,
-    attachments: List<MediaAttachment>,
-    onAttachmentsChange: (List<MediaAttachment>) -> Unit,
+    blocks: List<PostBlock>,
+    onBlocksChange: (List<PostBlock>) -> Unit,
     bridge: MessengerBridge,
     repository: ChatPosterRepository,
     onPickMedia: () -> List<MediaAttachment>,
@@ -590,31 +614,92 @@ private fun ComposerScreen(
 ) {
     val s = LocalStrings.current
     val scope = rememberCoroutineScope()
-    val postText = postField.text
-    var showEmojiPicker by remember { mutableStateOf(false) }
+    var emojiPickerBlockId by remember { mutableStateOf<String?>(null) }
+    var textFieldsById by remember { mutableStateOf<Map<String, TextFieldValue>>(emptyMap()) }
     var previewPlatformIndex by remember { mutableStateOf(0) }
     var sendProgress by remember { mutableStateOf<SendBatchProgress?>(null) }
     var showConfirmSendDialog by remember { mutableStateOf(false) }
-    var previewAttachment by remember { mutableStateOf<MediaAttachment?>(null) }
+    var previewAttachment by remember { mutableStateOf<Pair<String, MediaAttachment>?>(null) }
 
-    fun insertAtCursor(snippet: String) {
-        val text = postField.text
-        val start = postField.selection.min.coerceIn(0, text.length)
-        val end = postField.selection.max.coerceIn(0, text.length)
-        val updated = text.substring(0, start) + snippet + text.substring(end)
-        val newCursor = start + snippet.length
-        onPostFieldChange(TextFieldValue(updated, TextRange(newCursor)))
+    val sendableBlocks = remember(blocks) { blocks.nonEmptyBlocks() }
+    val totalUniqueAttachments = remember(blocks) { blocks.allAttachments().size }
+
+    fun currentTextField(block: PostBlock.Text): TextFieldValue {
+        val existing = textFieldsById[block.id]
+        return if (existing != null && existing.text == block.markdown) {
+            existing
+        } else {
+            TextFieldValue(block.markdown, TextRange(block.markdown.length))
+        }
     }
 
-    fun wrapSelection(prefix: String, suffix: String, placeholder: String) {
-        val text = postField.text
-        val start = postField.selection.min.coerceIn(0, text.length)
-        val end = postField.selection.max.coerceIn(0, text.length)
+    fun updateTextBlock(blockId: String, newValue: TextFieldValue) {
+        textFieldsById = textFieldsById + (blockId to newValue)
+        onBlocksChange(
+            blocks.map { b ->
+                if (b is PostBlock.Text && b.id == blockId) b.copy(markdown = newValue.text) else b
+            }
+        )
+    }
+
+    fun insertAtCursor(block: PostBlock.Text, snippet: String) {
+        val tf = currentTextField(block)
+        val text = tf.text
+        val start = tf.selection.min.coerceIn(0, text.length)
+        val end = tf.selection.max.coerceIn(0, text.length)
+        val updated = text.substring(0, start) + snippet + text.substring(end)
+        val newCursor = start + snippet.length
+        updateTextBlock(block.id, TextFieldValue(updated, TextRange(newCursor)))
+    }
+
+    fun wrapSelection(block: PostBlock.Text, prefix: String, suffix: String, placeholder: String) {
+        val tf = currentTextField(block)
+        val text = tf.text
+        val start = tf.selection.min.coerceIn(0, text.length)
+        val end = tf.selection.max.coerceIn(0, text.length)
         val inner = if (end > start) text.substring(start, end) else placeholder
         val snippet = "$prefix$inner$suffix"
         val updated = text.substring(0, start) + snippet + text.substring(end)
         val newCursor = start + snippet.length
-        onPostFieldChange(TextFieldValue(updated, TextRange(newCursor)))
+        updateTextBlock(block.id, TextFieldValue(updated, TextRange(newCursor)))
+    }
+
+    fun moveBlock(index: Int, delta: Int) {
+        val target = index + delta
+        if (target !in blocks.indices) return
+        val mutable = blocks.toMutableList()
+        val item = mutable.removeAt(index)
+        mutable.add(target, item)
+        onBlocksChange(mutable)
+    }
+
+    fun removeBlock(blockId: String) {
+        if (emojiPickerBlockId == blockId) emojiPickerBlockId = null
+        textFieldsById = textFieldsById - blockId
+        onBlocksChange(blocks.filterNot { it.id == blockId })
+    }
+
+    fun updateMediaBlock(blockId: String, transform: (List<MediaAttachment>) -> List<MediaAttachment>) {
+        onBlocksChange(
+            blocks.map { b ->
+                if (b is PostBlock.Media && b.id == blockId) {
+                    b.copy(attachments = transform(b.attachments))
+                } else {
+                    b
+                }
+            }
+        )
+    }
+
+    fun pickMediaWithCallback(onPicked: (List<MediaAttachment>) -> Unit) {
+        if (onPickMediaAsync != null) {
+            onPickMediaAsync { picked ->
+                if (picked.isNotEmpty()) onPicked(picked)
+            }
+        } else {
+            val picked = onPickMedia()
+            if (picked.isNotEmpty()) onPicked(picked)
+        }
     }
 
     val profilesById = remember(profiles) { profiles.associateBy { it.id } }
@@ -633,278 +718,438 @@ private fun ComposerScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-        Text(s.composerStep1Title, style = MaterialTheme.typography.titleMedium)
+            Text(s.composerStep1Title, style = MaterialTheme.typography.titleMedium)
 
-        if (groups.isEmpty()) {
-            Text(
-                s.composerNoGroupsHint,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                for (group in groups) {
-                    val selected = group.id in selectedGroupIds
-                    FilterChip(
-                        selected = selected,
-                        enabled = !isSending,
-                        onClick = {
-                            val updated = if (selected) {
-                                selectedGroupIds - group.id
-                            } else {
-                                selectedGroupIds + group.id
-                            }
-                            onSelectedGroupIdsChange(updated)
-                        },
-                        label = { Text(group.name) },
-                    )
-                }
-            }
-        }
-
-        if (selectedGroupIds.isNotEmpty()) {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val tgCount = deliveryPlan.countByPlatform[MessengerPlatform.TELEGRAM] ?: 0
-                    val waCount = deliveryPlan.countByPlatform[MessengerPlatform.WHATSAPP] ?: 0
-                    val maxCount = deliveryPlan.countByPlatform[MessengerPlatform.MAX] ?: 0
-                    Text(
-                        s.composerSummaryLine(
-                            deliveryPlan.uniqueRecipientCount,
-                            deliveryPlan.targets.size,
-                            tgCount,
-                            waCount,
-                            maxCount,
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    if (deliveryPlan.targets.isNotEmpty()) {
-                        val previewList = deliveryPlan.targets.take(12)
-                            .joinToString(", ") { "[${it.platform.shortLabel}] ${it.recipient.name}" }
-                        val more = if (deliveryPlan.targets.size > 12) s.composerAndMore(deliveryPlan.targets.size - 12) else ""
-                        Text(
-                            text = s.composerWillSendTo("$previewList$more"),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    if (deliveryPlan.skippedRecipients.isNotEmpty()) {
-                        Text(
-                            s.composerSkippedNoMessengers(deliveryPlan.skippedRecipients.joinToString { it.name }),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
-                    }
-                }
-            }
-        }
-
-        Text(s.composerStep2Title, style = MaterialTheme.typography.titleMedium)
-
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            AssistChip(onClick = { wrapSelection("**", "**", s.formatBoldPlaceholder) }, label = { Text(s.formatBoldLabel) })
-            AssistChip(onClick = { wrapSelection("*", "*", s.formatItalicPlaceholder) }, label = { Text(s.formatItalicLabel) })
-            AssistChip(onClick = { wrapSelection("~~", "~~", s.formatStrikePlaceholder) }, label = { Text(s.formatStrikeLabel) })
-            AssistChip(onClick = { insertAtCursor(s.formatLinkSnippet) }, label = { Text(s.formatLinkLabel) })
-            FilterChip(
-                selected = showEmojiPicker,
-                onClick = { showEmojiPicker = !showEmojiPicker },
-                label = { Text(s.emojiPickerButton) },
-            )
-        }
-
-        if (showEmojiPicker) {
-            Surface(
-                tonalElevation = 2.dp,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(10.dp),
+            if (groups.isEmpty()) {
+                Text(
+                    s.composerNoGroupsHint,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    for ((category, emojis) in quickEmojiGroups(s)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = category,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                for (emoji in emojis) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .clickable(enabled = !isSending) { insertAtCursor(emoji) }
-                                            .padding(horizontal = 7.dp, vertical = 4.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(text = emoji, fontSize = 22.sp)
-                                    }
+                    for (group in groups) {
+                        val selected = group.id in selectedGroupIds
+                        FilterChip(
+                            selected = selected,
+                            enabled = !isSending,
+                            onClick = {
+                                val updated = if (selected) {
+                                    selectedGroupIds - group.id
+                                } else {
+                                    selectedGroupIds + group.id
                                 }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        OutlinedTextField(
-            value = postField,
-            onValueChange = onPostFieldChange,
-            enabled = !isSending,
-            label = { Text(s.messageTextLabel) },
-            minLines = 4,
-            maxLines = 10,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            OutlinedButton(
-                enabled = !isSending,
-                onClick = {
-                    if (onPickMediaAsync != null) {
-                        onPickMediaAsync { picked ->
-                            if (picked.isNotEmpty()) {
-                                onAttachmentsChange((attachments + picked).distinctBy { it.localPath })
-                            }
-                        }
-                    } else {
-                        val picked = onPickMedia()
-                        if (picked.isNotEmpty()) {
-                            onAttachmentsChange((attachments + picked).distinctBy { it.localPath })
-                        }
-                    }
-                },
-            ) {
-                Icon(Icons.Default.AttachFile, contentDescription = null)
-                Spacer(Modifier.width(6.dp))
-                Text(s.attachMediaButton)
-            }
-            if (attachments.isNotEmpty()) {
-                Text(
-                    s.attachedFilesCount(attachments.size),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        }
-
-        if (attachments.isNotEmpty()) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                for (att in attachments) {
-                    MediaThumbnailTile(
-                        attachment = att,
-                        enabled = !isSending,
-                        onClick = {
-                            if (att.isVideo) {
-                                if (!openVideoExternally(att.localPath)) {
-                                    previewAttachment = att
-                                }
-                            } else {
-                                previewAttachment = att
-                            }
-                        },
-                        onRemove = {
-                            onAttachmentsChange(attachments.filterNot { it.localPath == att.localPath })
-                        },
-                    )
-                }
-            }
-        }
-
-        if (postText.isNotBlank()) {
-            Text(s.formattingPreviewTitle, style = MaterialTheme.typography.titleSmall)
-            val platforms = MessengerPlatform.entries
-            PrimaryTabRow(selectedTabIndex = previewPlatformIndex) {
-                platforms.forEachIndexed { idx, platform ->
-                    Tab(
-                        selected = previewPlatformIndex == idx,
-                        onClick = { previewPlatformIndex = idx },
-                        text = { Text(platform.label) },
-                    )
-                }
-            }
-            Surface(
-                tonalElevation = 2.dp,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = MarkdownConverter.convert(postText, platforms[previewPlatformIndex]),
-                    modifier = Modifier.padding(12.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-        }
-
-        sendProgress?.let { progress ->
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(progress.phaseLabel, fontWeight = FontWeight.Medium)
-                    val done = progress.sentCount + progress.failedCount
-                    val fraction = if (progress.items.isEmpty()) 0f else done.toFloat() / progress.items.size
-                    LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
-
-                    for (item in progress.items) {
-                        val icon = when (item.status) {
-                            SendItemStatus.PENDING -> "⏳"
-                            SendItemStatus.SENDING -> "📤"
-                            SendItemStatus.SENT -> "✅"
-                            SendItemStatus.FAILED -> "❌"
-                        }
-                        Text(
-                            text = buildString {
-                                append("$icon [${item.target.platform.shortLabel}] ${item.target.recipient.name}")
-                                if (item.error != null) append(" — ${item.error}")
+                                onSelectedGroupIdsChange(updated)
                             },
-                            style = MaterialTheme.typography.bodySmall,
+                            label = { Text(group.name) },
                         )
                     }
+                }
+            }
 
-                    if (!progress.isRunning && progress.failedCount > 0) {
-                        OutlinedButton(
-                            onClick = {
-                                val failedTargets = progress.items
-                                    .filter { it.status == SendItemStatus.FAILED }
-                                    .map { it.target }
-                                scope.launch {
-                                    SendQueueRunner.run(
-                                        targets = failedTargets,
-                                        markdownText = postText,
-                                        attachments = attachments,
-                                        bridge = bridge,
-                                        repository = repository,
-                                        onProgress = { sendProgress = it },
-                                    )
-                                }
-                            },
-                        ) {
-                            Text(s.retryFailedButton(progress.failedCount))
+            if (selectedGroupIds.isNotEmpty()) {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val tgCount = deliveryPlan.countByPlatform[MessengerPlatform.TELEGRAM] ?: 0
+                        val waCount = deliveryPlan.countByPlatform[MessengerPlatform.WHATSAPP] ?: 0
+                        val maxCount = deliveryPlan.countByPlatform[MessengerPlatform.MAX] ?: 0
+                        Text(
+                            s.composerSummaryLine(
+                                deliveryPlan.uniqueRecipientCount,
+                                deliveryPlan.targets.size,
+                                tgCount,
+                                waCount,
+                                maxCount,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        if (deliveryPlan.targets.isNotEmpty()) {
+                            val previewList = deliveryPlan.targets.take(12)
+                                .joinToString(", ") { "[${it.platform.shortLabel}] ${it.recipient.name}" }
+                            val more = if (deliveryPlan.targets.size > 12) s.composerAndMore(deliveryPlan.targets.size - 12) else ""
+                            Text(
+                                text = s.composerWillSendTo("$previewList$more"),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        if (deliveryPlan.skippedRecipients.isNotEmpty()) {
+                            Text(
+                                s.composerSkippedNoMessengers(deliveryPlan.skippedRecipients.joinToString { it.name }),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
                         }
                     }
                 }
             }
-        }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(s.composerStep2Title, style = MaterialTheme.typography.titleMedium)
+                if (totalUniqueAttachments > 0) {
+                    Text(
+                        s.attachedFilesCount(totalUniqueAttachments),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            // Ordered narrative blocks
+            blocks.forEachIndexed { index, block ->
+                OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            val headerLabel = when (block) {
+                                is PostBlock.Text -> s.blockTextTitle(index + 1)
+                                is PostBlock.Media -> s.blockMediaTitle(index + 1, block.attachments.size)
+                            }
+                            Text(
+                                text = headerLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = { moveBlock(index, -1) },
+                                    enabled = !isSending && index > 0,
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.ArrowUpward,
+                                        contentDescription = s.moveBlockUpDescription,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { moveBlock(index, 1) },
+                                    enabled = !isSending && index < blocks.lastIndex,
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.ArrowDownward,
+                                        contentDescription = s.moveBlockDownDescription,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { removeBlock(block.id) },
+                                    enabled = !isSending,
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = s.deleteBlockDescription,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        when (block) {
+                            is PostBlock.Text -> {
+                                val tfValue = currentTextField(block)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    AssistChip(
+                                        enabled = !isSending,
+                                        onClick = { wrapSelection(block, "**", "**", s.formatBoldPlaceholder) },
+                                        label = { Text(s.formatBoldLabel) },
+                                    )
+                                    AssistChip(
+                                        enabled = !isSending,
+                                        onClick = { wrapSelection(block, "*", "*", s.formatItalicPlaceholder) },
+                                        label = { Text(s.formatItalicLabel) },
+                                    )
+                                    AssistChip(
+                                        enabled = !isSending,
+                                        onClick = { wrapSelection(block, "~~", "~~", s.formatStrikePlaceholder) },
+                                        label = { Text(s.formatStrikeLabel) },
+                                    )
+                                    AssistChip(
+                                        enabled = !isSending,
+                                        onClick = { insertAtCursor(block, s.formatLinkSnippet) },
+                                        label = { Text(s.formatLinkLabel) },
+                                    )
+                                    FilterChip(
+                                        selected = emojiPickerBlockId == block.id,
+                                        enabled = !isSending,
+                                        onClick = {
+                                            emojiPickerBlockId = if (emojiPickerBlockId == block.id) null else block.id
+                                        },
+                                        label = { Text(s.emojiPickerButton) },
+                                    )
+                                }
+
+                                if (emojiPickerBlockId == block.id) {
+                                    Surface(
+                                        tonalElevation = 2.dp,
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            for ((category, emojis) in quickEmojiGroups(s)) {
+                                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    Text(
+                                                        text = category,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                    FlowRow(
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                    ) {
+                                                        for (emoji in emojis) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .clip(RoundedCornerShape(8.dp))
+                                                                    .clickable(enabled = !isSending) {
+                                                                        insertAtCursor(block, emoji)
+                                                                    }
+                                                                    .padding(horizontal = 7.dp, vertical = 4.dp),
+                                                                contentAlignment = Alignment.Center,
+                                                            ) {
+                                                                Text(text = emoji, fontSize = 22.sp)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                OutlinedTextField(
+                                    value = tfValue,
+                                    onValueChange = { updateTextBlock(block.id, it) },
+                                    enabled = !isSending,
+                                    label = { Text(s.messageTextLabel) },
+                                    minLines = 3,
+                                    maxLines = 10,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+
+                            is PostBlock.Media -> {
+                                if (block.attachments.isNotEmpty()) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        block.attachments.forEachIndexed { attIdx, att ->
+                                            MediaThumbnailTile(
+                                                attachment = att,
+                                                enabled = !isSending,
+                                                canMoveLeft = attIdx > 0,
+                                                canMoveRight = attIdx < block.attachments.lastIndex,
+                                                onMoveLeft = {
+                                                    updateMediaBlock(block.id) { list ->
+                                                        val m = list.toMutableList()
+                                                        val moved = m.removeAt(attIdx)
+                                                        m.add(attIdx - 1, moved)
+                                                        m
+                                                    }
+                                                },
+                                                onMoveRight = {
+                                                    updateMediaBlock(block.id) { list ->
+                                                        val m = list.toMutableList()
+                                                        val moved = m.removeAt(attIdx)
+                                                        m.add(attIdx + 1, moved)
+                                                        m
+                                                    }
+                                                },
+                                                onClick = {
+                                                    if (att.isVideo) {
+                                                        if (!openVideoExternally(att.localPath)) {
+                                                            previewAttachment = block.id to att
+                                                        }
+                                                    } else {
+                                                        previewAttachment = block.id to att
+                                                    }
+                                                },
+                                                onRemove = {
+                                                    updateMediaBlock(block.id) { list ->
+                                                        list.filterNot { it.localPath == att.localPath }
+                                                    }
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+
+                                OutlinedButton(
+                                    enabled = !isSending,
+                                    onClick = {
+                                        pickMediaWithCallback { picked ->
+                                            updateMediaBlock(block.id) { existing ->
+                                                (existing + picked).distinctBy { it.localPath }
+                                            }
+                                        }
+                                    },
+                                ) {
+                                    Icon(Icons.Default.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(s.addMoreMediaButton)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Add new block buttons
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedButton(
+                    enabled = !isSending,
+                    onClick = {
+                        onBlocksChange(blocks + PostBlock.Text(id = ChatPosterRepository.newId()))
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(s.addTextBlockButton)
+                }
+                OutlinedButton(
+                    enabled = !isSending,
+                    onClick = {
+                        pickMediaWithCallback { picked ->
+                            onBlocksChange(
+                                blocks + PostBlock.Media(
+                                    id = ChatPosterRepository.newId(),
+                                    attachments = picked.distinctBy { it.localPath },
+                                )
+                            )
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(s.addMediaBlockButton)
+                }
+            }
+
+            if (sendableBlocks.isNotEmpty()) {
+                Text(s.formattingPreviewTitle, style = MaterialTheme.typography.titleSmall)
+                val platforms = MessengerPlatform.entries
+                PrimaryTabRow(selectedTabIndex = previewPlatformIndex) {
+                    platforms.forEachIndexed { idx, platform ->
+                        Tab(
+                            selected = previewPlatformIndex == idx,
+                            onClick = { previewPlatformIndex = idx },
+                            text = { Text(platform.label) },
+                        )
+                    }
+                }
+                Surface(
+                    tonalElevation = 2.dp,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val previewPlatform = platforms[previewPlatformIndex]
+                        sendableBlocks.forEachIndexed { idx, block ->
+                            if (idx > 0) {
+                                HorizontalDivider()
+                            }
+                            when (block) {
+                                is PostBlock.Text -> {
+                                    Text(
+                                        text = MarkdownConverter.convert(block.markdown, previewPlatform),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                }
+
+                                is PostBlock.Media -> {
+                                    val previewNames = block.attachments.take(3).joinToString(", ") { it.fileName }
+                                    val suffix = if (block.attachments.size > 3) " +${block.attachments.size - 3}" else ""
+                                    Text(
+                                        text = s.previewMediaBlockLine(block.attachments.size, "$previewNames$suffix"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            sendProgress?.let { progress ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(progress.phaseLabel, fontWeight = FontWeight.Medium)
+                        val done = progress.sentCount + progress.failedCount
+                        val fraction = if (progress.items.isEmpty()) 0f else done.toFloat() / progress.items.size
+                        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+
+                        for (item in progress.items) {
+                            val icon = when (item.status) {
+                                SendItemStatus.PENDING -> "⏳"
+                                SendItemStatus.SENDING -> "📤"
+                                SendItemStatus.SENT -> "✅"
+                                SendItemStatus.FAILED -> "❌"
+                            }
+                            Text(
+                                text = buildString {
+                                    append("$icon [${item.target.platform.shortLabel}] ${item.target.recipient.name}")
+                                    if (item.error != null) append(" — ${item.error}")
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+
+                        if (!progress.isRunning && progress.failedCount > 0) {
+                            OutlinedButton(
+                                onClick = {
+                                    val failedTargets = progress.items
+                                        .filter { it.status == SendItemStatus.FAILED }
+                                        .map { it.target }
+                                    scope.launch {
+                                        SendQueueRunner.run(
+                                            targets = failedTargets,
+                                            blocks = sendableBlocks,
+                                            bridge = bridge,
+                                            repository = repository,
+                                            onProgress = { sendProgress = it },
+                                        )
+                                    }
+                                },
+                            ) {
+                                Text(s.retryFailedButton(progress.failedCount))
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // Sticky send bar always visible at the bottom of the Composer screen
@@ -912,7 +1157,7 @@ private fun ComposerScreen(
             Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                 Button(
                     onClick = { showConfirmSendDialog = true },
-                    enabled = !isSending && deliveryPlan.targets.isNotEmpty() && (postText.isNotBlank() || attachments.isNotEmpty()),
+                    enabled = !isSending && deliveryPlan.targets.isNotEmpty() && sendableBlocks.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null)
@@ -922,7 +1167,7 @@ private fun ComposerScreen(
                             isSending -> s.sendBarSending
                             selectedGroupIds.isEmpty() -> s.sendBarSelectGroupFirst
                             deliveryPlan.targets.isEmpty() -> s.sendBarNoActiveChats
-                            postText.isBlank() && attachments.isEmpty() -> s.sendBarEnterTextOrFile
+                            sendableBlocks.isEmpty() -> s.sendBarEnterTextOrFile
                             else -> s.sendBarSendCount(deliveryPlan.targets.size)
                         }
                     )
@@ -931,12 +1176,12 @@ private fun ComposerScreen(
         }
     }
 
-    previewAttachment?.let { att ->
+    previewAttachment?.let { (blockId, att) ->
         MediaPreviewDialog(
             attachment = att,
             canRemove = !isSending,
             onRemove = {
-                onAttachmentsChange(attachments.filterNot { it.localPath == att.localPath })
+                updateMediaBlock(blockId) { list -> list.filterNot { it.localPath == att.localPath } }
                 previewAttachment = null
             },
             onDismiss = { previewAttachment = null },
@@ -953,6 +1198,13 @@ private fun ComposerScreen(
                         s.confirmSendBody(deliveryPlan.targets.size, deliveryPlan.uniqueRecipientCount),
                         fontWeight = FontWeight.Medium,
                     )
+                    if (sendableBlocks.size > 1) {
+                        Text(
+                            s.confirmSendBlocksSummary(sendableBlocks.size),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     for (t in deliveryPlan.targets.take(15)) {
                         Text("• [${t.platform.shortLabel}] ${t.recipient.name}", style = MaterialTheme.typography.bodySmall)
                     }
@@ -967,8 +1219,7 @@ private fun ComposerScreen(
                     scope.launch {
                         SendQueueRunner.run(
                             targets = deliveryPlan.targets,
-                            markdownText = postText,
-                            attachments = attachments,
+                            blocks = sendableBlocks,
                             bridge = bridge,
                             repository = repository,
                             onProgress = { sendProgress = it },
@@ -991,6 +1242,10 @@ private fun ComposerScreen(
 private fun MediaThumbnailTile(
     attachment: MediaAttachment,
     enabled: Boolean,
+    canMoveLeft: Boolean = false,
+    canMoveRight: Boolean = false,
+    onMoveLeft: () -> Unit = {},
+    onMoveRight: () -> Unit = {},
     onClick: () -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -1044,6 +1299,48 @@ private fun MediaThumbnailTile(
                     tint = Color.White,
                     modifier = Modifier.size(20.dp),
                 )
+            }
+        }
+
+        if (enabled && (canMoveLeft || canMoveRight)) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (canMoveLeft) {
+                    IconButton(
+                        onClick = onMoveLeft,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.6f)),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = s.moveMediaLeftDescription,
+                            tint = Color.White,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
+                if (canMoveRight) {
+                    IconButton(
+                        onClick = onMoveRight,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.6f)),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = s.moveMediaRightDescription,
+                            tint = Color.White,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
             }
         }
 
