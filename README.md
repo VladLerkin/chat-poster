@@ -6,6 +6,7 @@
 [![Compose Multiplatform](https://img.shields.io/badge/Compose%20Multiplatform-1.12.2-brightgreen)](https://www.jetbrains.com/lp/compose-multiplatform/)
 [![Go](https://img.shields.io/badge/Go-1.26+-00ADD8.svg?logo=go)](https://go.dev)
 [![Gradle](https://img.shields.io/badge/Gradle-9.8.1-02303A.svg?logo=gradle)](https://gradle.org)
+[![Support the Project](https://img.shields.io/badge/Support%20the%20Project-DonationAlerts-F57507.svg)](https://www.donationalerts.com/r/vladlerkin)
 
 ## ✨ Features
 
@@ -156,6 +157,18 @@ sdk.dir=/Users/<you>/Library/Android/sdk
 
 Messenger sessions (`whatsapp.db`, `telegram.session`, `telegram_config.json`, `max_session.json`) and the SQLite database (`chat_poster.db`) are stored outside the repository in `~/.chat-poster/` on Desktop and app-private `filesDir` on Android.
 </details>
+
+## ❤️ Support the Project
+
+**Chat Poster** is a free, open-source project built and maintained to simplify personal multi-messenger broadcasting.
+
+If you find this project useful and would like to support its ongoing development, you can make a donation via DonationAlerts:
+
+[![Support via DonationAlerts](https://img.shields.io/badge/Support%20via%20DonationAlerts-F57507?style=for-the-badge)](https://www.donationalerts.com/r/vladlerkin)
+
+👉 [https://www.donationalerts.com/r/vladlerkin](https://www.donationalerts.com/r/vladlerkin)
+
+Thank you for supporting open-source! 🙏
 
 ---
 
