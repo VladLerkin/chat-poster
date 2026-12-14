@@ -4,7 +4,11 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (December 2026)
 
-**v1.0.16** (2026-12-14) — Current release
+**v1.0.17** (2026-12-14) — Current release
+
+* **Dependency Updates:** Upgraded Go Telegram MTProto client `github.com/gotd/td` from `v0.179.0` to `v0.180.0` in `messenger-core/go.mod`.
+
+**v1.0.16** (2026-12-14)
 
 * **Prefer Telegram by Default for `+7` Contacts on Group Add:** Added a configurable setting (**«Для номеров +7 выбирать Telegram»** / **“Prefer Telegram for +7 numbers”**, enabled by default) in the **Connections** tab, persisted locally on both Desktop (`~/.chat-poster/prefer_telegram_plus7.txt`) and Android (`SharedPreferences`). When enabled, adding a contact whose phone number or WhatsApp handle/JID starts with `+7` to an audience group (via the group members picker or when assigning the first group in the contact editor) automatically enables Telegram and disables WhatsApp if both channels are available.
 
