@@ -2,7 +2,7 @@
 
 > Personal cross-platform multi-messenger broadcaster (Telegram, WhatsApp, MAX) built with Kotlin Multiplatform, Compose Multiplatform, and a pure-Go protocol engine
 
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-blue.svg?logo=kotlin)](https://kotlinlang.org)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-blue.svg?logo=kotlin)](https://kotlinlang.org)
 [![Compose Multiplatform](https://img.shields.io/badge/Compose%20Multiplatform-1.12.2-brightgreen)](https://www.jetbrains.com/lp/compose-multiplatform/)
 [![Go](https://img.shields.io/badge/Go-1.26+-00ADD8.svg?logo=go)](https://go.dev)
 [![Gradle](https://img.shields.io/badge/Gradle-9.8.1-02303A.svg?logo=gradle)](https://gradle.org)
@@ -119,7 +119,7 @@ chat-poster/
 
 | Component | Version |
 |-----------|---------|
-| Kotlin | 2.4.21 |
+| Kotlin | 2.5.0 |
 | Compose Multiplatform | 1.12.2 |
 | SQLDelight | 2.4.1 |
 | Gradle | 9.8.1 |
@@ -128,7 +128,7 @@ chat-poster/
 | Android Target SDK | 37 |
 | Go | 1.26+ |
 | `whatsmeow` (WhatsApp) | latest (Multi-Device) |
-| `gotd/td` (Telegram) | 0.179.0 |
+| `gotd/td` (Telegram) | 0.180.0 |
 | `modernc.org/sqlite` | 1.64.0 (pure Go, zero CGO) |
 
 ## 🐛 Troubleshooting
