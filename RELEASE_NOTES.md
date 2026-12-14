@@ -4,7 +4,11 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (December 2026)
 
-**v1.0.15** (2026-12-13) — Current release
+**v1.0.16** (2026-12-14) — Current release
+
+* **Prefer Telegram by Default for `+7` Contacts on Group Add:** Added a configurable setting (**«Для номеров +7 выбирать Telegram»** / **“Prefer Telegram for +7 numbers”**, enabled by default) in the **Connections** tab, persisted locally on both Desktop (`~/.chat-poster/prefer_telegram_plus7.txt`) and Android (`SharedPreferences`). When enabled, adding a contact whose phone number or WhatsApp handle/JID starts with `+7` to an audience group (via the group members picker or when assigning the first group in the contact editor) automatically enables Telegram and disables WhatsApp if both channels are available.
+
+**v1.0.15** (2026-12-13)
 
 * **Block-Based Narrative Post Composer (`PostBlock.Text` & `PostBlock.Media`):** Replaced the single text+attachments form with an ordered list of text and media blocks so posts can freely alternate text, photo/video groups, and follow-up text (`Text → Media → Text → Media → Text`). Supports adding/removing blocks, reordering blocks (`↑`/`↓`), reordering media items inside a block (`←`/`→`), per-block Markdown formatting + emoji picker, ordered platform preview, and Android Gallery Share creating new blocks.
 * **Ordered Multi-Block Delivery Across All Messengers:** Updated `SendQueueRunner` to upload all unique media across blocks once per platform and deliver each block sequentially in exact order per recipient with inter-block ordering pauses and per-block progress/error reporting. Hardened Go connectors with Telegram 10-item album chunking, WhatsApp empty-caption cleanup + inter-media ordering delay, and strictly monotonic MAX `cid` generation.

@@ -63,6 +63,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
@@ -148,6 +149,8 @@ fun ChatPosterApp(
     appVersion: String? = null,
     initialLanguage: AppLanguage = AppLocalization.currentLanguage,
     onLanguageChange: (AppLanguage) -> Unit = {},
+    initialPreferTelegramForPlus7: Boolean = true,
+    onPreferTelegramForPlus7Change: (Boolean) -> Unit = {},
     onPickMedia: () -> List<MediaAttachment> = { emptyList() },
     onPickMediaAsync: (((List<MediaAttachment>) -> Unit) -> Unit)? = null,
     onImportDeviceContacts: (((Result<Int>) -> Unit) -> Unit)? = null,
@@ -168,6 +171,17 @@ fun ChatPosterApp(
             language = newLanguage
             AppLocalization.setLanguage(newLanguage)
             onLanguageChange(newLanguage)
+        }
+    }
+
+    var preferTelegramForPlus7 by remember(initialPreferTelegramForPlus7) {
+        mutableStateOf(initialPreferTelegramForPlus7)
+    }
+
+    fun setPreferTelegramForPlus7(enabled: Boolean) {
+        if (preferTelegramForPlus7 != enabled) {
+            preferTelegramForPlus7 = enabled
+            onPreferTelegramForPlus7Change(enabled)
         }
     }
 
@@ -386,6 +400,7 @@ fun ChatPosterApp(
                         bridge = bridge,
                         repository = repository,
                         onDataChanged = { reloadData() },
+                        preferTelegramForPlus7 = preferTelegramForPlus7,
                         onComposeForGroup = { groupId ->
                             preselectedGroupIds = setOf(groupId)
                             activeTab = AppTab.COMPOSER
@@ -420,6 +435,7 @@ fun ChatPosterApp(
                         bridge = bridge,
                         repository = repository,
                         onDataChanged = { reloadData() },
+                        preferTelegramForPlus7 = preferTelegramForPlus7,
                         onImportDeviceContacts = onImportDeviceContacts,
                         onSaveRecipient = { id, name, phone, isGroup, profileId, notes, groupIds, channels ->
                             repository.saveRecipient(
@@ -452,6 +468,8 @@ fun ChatPosterApp(
                         onOpenUpdateDialog = { showUpdateDialog = true },
                         currentLanguage = language,
                         onSelectLanguage = { selectLanguage(it) },
+                        preferTelegramForPlus7 = preferTelegramForPlus7,
+                        onPreferTelegramForPlus7Change = { setPreferTelegramForPlus7(it) },
                     )
                 }
             }
@@ -1458,6 +1476,7 @@ private fun GroupsScreen(
     bridge: MessengerBridge,
     repository: ChatPosterRepository,
     onDataChanged: () -> Unit,
+    preferTelegramForPlus7: Boolean,
     onComposeForGroup: (String) -> Unit,
     onCreateGroup: (String) -> Unit,
     onDeleteGroup: (String) -> Unit,
@@ -1677,7 +1696,12 @@ private fun GroupsScreen(
             group = grp,
             allRecipients = recipients,
             onToggleMember = { recipientId, member ->
-                repository.setRecipientInGroup(recipientId, grp.id, member)
+                repository.setRecipientInGroup(
+                    recipientId = recipientId,
+                    groupId = grp.id,
+                    member = member,
+                    preferTelegramForPlus7 = preferTelegramForPlus7,
+                )
                 onDataChanged()
             },
             onDismiss = { manageMembersGroup = null },
@@ -1711,6 +1735,7 @@ private fun GroupsScreen(
             initial = rec,
             groups = groups,
             profiles = profiles,
+            preferTelegramForPlus7 = preferTelegramForPlus7,
             onDismiss = { editingRecipient = null },
             onSave = { name, phone, isGroup, profileId, notes, groupIds, channels ->
                 onSaveRecipient(rec.id, name, phone, isGroup, profileId, notes, groupIds, channels)
@@ -1729,6 +1754,7 @@ private fun ContactsDirectoryScreen(
     bridge: MessengerBridge,
     repository: ChatPosterRepository,
     onDataChanged: () -> Unit,
+    preferTelegramForPlus7: Boolean,
     onImportDeviceContacts: (((Result<Int>) -> Unit) -> Unit)?,
     onSaveRecipient: (
         id: String?,
@@ -1955,6 +1981,7 @@ private fun ContactsDirectoryScreen(
             initial = editingRecipient,
             groups = groups,
             profiles = profiles,
+            preferTelegramForPlus7 = preferTelegramForPlus7,
             onDismiss = { showAddRecipientDialog = false },
             onSave = { name, phone, isGroup, profileId, notes, groupIds, channels ->
                 onSaveRecipient(
@@ -2158,6 +2185,7 @@ private fun RecipientEditorDialog(
     initial: Recipient?,
     groups: List<AudienceGroup>,
     profiles: List<PreferenceProfile>,
+    preferTelegramForPlus7: Boolean = true,
     onDismiss: () -> Unit,
     onSave: (
         name: String,
@@ -2274,7 +2302,16 @@ private fun RecipientEditorDialog(
                             FilterChip(
                                 selected = selected,
                                 onClick = {
+                                    val wasEmpty = selectedGroups.isEmpty()
                                     selectedGroups = if (selected) selectedGroups - g.id else selectedGroups + g.id
+                                    if (!selected && wasEmpty && preferTelegramForPlus7 && tgAvailable && waAvailable) {
+                                        val isPlus7 = phone.trim().startsWith("+7") ||
+                                            (initial?.hasPlus7PhoneOrWhatsApp() == true)
+                                        if (isPlus7) {
+                                            tgEnabled = true
+                                            waEnabled = false
+                                        }
+                                    }
                                 },
                                 label = { Text(g.name) },
                             )
@@ -2354,6 +2391,8 @@ private fun ConnectionsScreen(
     onOpenUpdateDialog: () -> Unit = {},
     currentLanguage: AppLanguage = AppLocalization.currentLanguage,
     onSelectLanguage: (AppLanguage) -> Unit = {},
+    preferTelegramForPlus7: Boolean = true,
+    onPreferTelegramForPlus7Change: (Boolean) -> Unit = {},
 ) {
     val s = LocalStrings.current
     val scope = rememberCoroutineScope()
@@ -2491,6 +2530,33 @@ private fun ConnectionsScreen(
                         label = { Text(lang.nativeName) },
                     )
                 }
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        s.preferTelegramPlus7Label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        s.preferTelegramPlus7Hint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = preferTelegramForPlus7,
+                    onCheckedChange = onPreferTelegramForPlus7Change,
+                )
             }
         }
 

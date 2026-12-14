@@ -62,6 +62,37 @@ data class Recipient(
         val phone = phoneE164?.trim() ?: return false
         return phone.startsWith("+7")
     }
+
+    /**
+     * Checks whether the recipient's phone number or WhatsApp handle/JID starts with +7.
+     */
+    fun hasPlus7PhoneOrWhatsApp(): Boolean {
+        val phone = phoneE164?.trim()
+        if (phone != null && phone.startsWith("+7")) return true
+        val wa = channels[MessengerPlatform.WHATSAPP] ?: return false
+        val handle = wa.displayHandle.trim()
+        if (handle.startsWith("+7")) return true
+        val chatId = wa.externalChatId.trim()
+        val jidUser = chatId.substringBefore('@')
+        if (chatId.contains("@s.whatsapp.net", ignoreCase = true) &&
+            jidUser.startsWith("7") &&
+            jidUser.length >= 10 &&
+            jidUser.all { it.isDigit() }
+        ) {
+            return true
+        }
+        return false
+    }
+
+    /**
+     * True when the recipient has a +7 phone/WhatsApp and both Telegram and WhatsApp are available.
+     */
+    fun shouldPreferTelegramOverWhatsApp(): Boolean {
+        if (!hasPlus7PhoneOrWhatsApp()) return false
+        val tgAvailable = channels[MessengerPlatform.TELEGRAM]?.isAvailable == true
+        val waAvailable = channels[MessengerPlatform.WHATSAPP]?.isAvailable == true
+        return tgAvailable && waAvailable
+    }
 }
 
 data class MediaAttachment(

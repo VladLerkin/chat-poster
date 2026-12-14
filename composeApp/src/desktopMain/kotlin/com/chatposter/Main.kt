@@ -26,6 +26,25 @@ import java.io.File
 
 private val videoExtensions = setOf("mp4", "mov", "mkv", "avi", "webm", "m4v")
 private val languageConfigFile = File(System.getProperty("user.home"), ".chat-poster/language.txt")
+private val preferTelegramPlus7ConfigFile = File(System.getProperty("user.home"), ".chat-poster/prefer_telegram_plus7.txt")
+
+private fun loadDesktopPreferTelegramForPlus7(): Boolean {
+    val saved = runCatching {
+        if (preferTelegramPlus7ConfigFile.exists()) preferTelegramPlus7ConfigFile.readText(Charsets.UTF_8).trim() else null
+    }.getOrNull()
+    return when (saved?.lowercase()) {
+        "false", "0" -> false
+        "true", "1" -> true
+        else -> true
+    }
+}
+
+private fun saveDesktopPreferTelegramForPlus7(enabled: Boolean) {
+    runCatching {
+        preferTelegramPlus7ConfigFile.parentFile?.mkdirs()
+        preferTelegramPlus7ConfigFile.writeText(enabled.toString(), Charsets.UTF_8)
+    }
+}
 
 private fun loadDesktopLanguage(): AppLanguage {
     val saved = runCatching {
@@ -45,6 +64,9 @@ private fun saveDesktopLanguage(language: AppLanguage) {
 fun main() = application {
     val initialLanguage = remember {
         loadDesktopLanguage().also { AppLocalization.setLanguage(it) }
+    }
+    val initialPreferTelegramForPlus7 = remember {
+        loadDesktopPreferTelegramForPlus7()
     }
     val driver = DatabaseDriverFactory().createDriver()
     val repository = ChatPosterRepository(ChatPosterDatabase(driver))
@@ -89,6 +111,8 @@ fun main() = application {
             appVersion = appVersion,
             initialLanguage = initialLanguage,
             onLanguageChange = { saveDesktopLanguage(it) },
+            initialPreferTelegramForPlus7 = initialPreferTelegramForPlus7,
+            onPreferTelegramForPlus7Change = { saveDesktopPreferTelegramForPlus7(it) },
             onPickMedia = { pickDesktopMediaFiles() },
         )
     }

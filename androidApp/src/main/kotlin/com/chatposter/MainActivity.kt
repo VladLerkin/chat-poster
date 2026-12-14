@@ -129,6 +129,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val initialLanguage = AppLanguage.fromCodeOrNull(prefs.getString(KEY_APP_LANGUAGE, null))
             ?: AppLanguage.fromSystemLanguageTag(detectSystemLanguageTag())
+        val initialPreferTelegramForPlus7 = prefs.getBoolean(KEY_PREFER_TELEGRAM_PLUS7, true)
         AppLocalization.setLanguage(initialLanguage)
         BridgeKeepAliveService.start(applicationContext)
         bridge = AndroidGoBridge(applicationContext)
@@ -151,6 +152,10 @@ class MainActivity : ComponentActivity() {
                 initialLanguage = initialLanguage,
                 onLanguageChange = { lang ->
                     prefs.edit().putString(KEY_APP_LANGUAGE, lang.code).apply()
+                },
+                initialPreferTelegramForPlus7 = initialPreferTelegramForPlus7,
+                onPreferTelegramForPlus7Change = { enabled ->
+                    prefs.edit().putBoolean(KEY_PREFER_TELEGRAM_PLUS7, enabled).apply()
                 },
                 onPickMediaAsync = { onPicked ->
                     pendingMediaCallback = onPicked
@@ -295,5 +300,6 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val KEY_SYNC_URI = "sync_data_uri"
         private const val KEY_APP_LANGUAGE = "app_language"
+        private const val KEY_PREFER_TELEGRAM_PLUS7 = "prefer_telegram_plus7"
     }
 }

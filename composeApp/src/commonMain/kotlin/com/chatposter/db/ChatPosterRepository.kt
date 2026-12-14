@@ -106,15 +106,56 @@ class ChatPosterRepository(
         queries.softDeleteAudienceGroup(deleted_at = now, updated_at = now, id = groupId)
     }
 
-    fun setRecipientInGroup(recipientId: String, groupId: String, member: Boolean) {
+    fun setRecipientInGroup(
+        recipientId: String,
+        groupId: String,
+        member: Boolean,
+        preferTelegramForPlus7: Boolean = false,
+    ) {
         val now = nowMillis()
         if (member) {
-            queries.upsertRecipientGroupLink(
-                recipient_id = recipientId,
-                group_id = groupId,
-                updated_at = now,
-                deleted_at = null,
-            )
+            val recipientToAdjust = if (preferTelegramForPlus7) {
+                getRecipients().firstOrNull { it.id == recipientId }
+                    ?.takeIf { it.shouldPreferTelegramOverWhatsApp() }
+            } else {
+                null
+            }
+            queries.transaction {
+                queries.upsertRecipientGroupLink(
+                    recipient_id = recipientId,
+                    group_id = groupId,
+                    updated_at = now,
+                    deleted_at = null,
+                )
+                if (recipientToAdjust != null) {
+                    val tg = recipientToAdjust.channels[MessengerPlatform.TELEGRAM]
+                    val wa = recipientToAdjust.channels[MessengerPlatform.WHATSAPP]
+                    if (tg != null && wa != null) {
+                        queries.upsertRecipientChannel(
+                            id = tg.id,
+                            recipient_id = recipientId,
+                            platform = MessengerPlatform.TELEGRAM.name,
+                            external_chat_id = tg.externalChatId,
+                            display_handle = tg.displayHandle,
+                            is_available = 1L,
+                            is_enabled = 1L,
+                            updated_at = now,
+                            deleted_at = null,
+                        )
+                        queries.upsertRecipientChannel(
+                            id = wa.id,
+                            recipient_id = recipientId,
+                            platform = MessengerPlatform.WHATSAPP.name,
+                            external_chat_id = wa.externalChatId,
+                            display_handle = wa.displayHandle,
+                            is_available = 1L,
+                            is_enabled = 0L,
+                            updated_at = now,
+                            deleted_at = null,
+                        )
+                    }
+                }
+            }
         } else {
             queries.softDeleteRecipientGroupLink(
                 deleted_at = now,

@@ -89,6 +89,74 @@ class DomainLogicTest {
         assertTrue(plan.skippedRecipients.isEmpty())
     }
 
+    @Test
+    fun plus7RecipientPrefersTelegramOverWhatsAppWhenBothAvailable() {
+        val ruBoth = Recipient(
+            id = "r-ru-both",
+            name = "Анна",
+            phoneE164 = "+79161234567",
+            isGroup = false,
+            preferenceProfileId = null,
+            notes = "",
+            channels = mapOf(
+                MessengerPlatform.TELEGRAM to RecipientChannel("c1", "r-ru-both", MessengerPlatform.TELEGRAM, "user:1:2", "@anna", isAvailable = true, isEnabled = false, updatedAt = 1L),
+                MessengerPlatform.WHATSAPP to RecipientChannel("c2", "r-ru-both", MessengerPlatform.WHATSAPP, "79161234567@s.whatsapp.net", "+79161234567", isAvailable = true, isEnabled = true, updatedAt = 1L),
+            ),
+            groupIds = emptySet(),
+            updatedAt = 1L,
+        )
+        val ruViaWaJidOnly = Recipient(
+            id = "r-ru-jid",
+            name = "Борис",
+            phoneE164 = null,
+            isGroup = false,
+            preferenceProfileId = null,
+            notes = "",
+            channels = mapOf(
+                MessengerPlatform.TELEGRAM to RecipientChannel("c3", "r-ru-jid", MessengerPlatform.TELEGRAM, "user:3:4", "@boris", isAvailable = true, isEnabled = false, updatedAt = 1L),
+                MessengerPlatform.WHATSAPP to RecipientChannel("c4", "r-ru-jid", MessengerPlatform.WHATSAPP, "79990001122@s.whatsapp.net", "", isAvailable = true, isEnabled = true, updatedAt = 1L),
+            ),
+            groupIds = emptySet(),
+            updatedAt = 1L,
+        )
+        val foreignBoth = Recipient(
+            id = "r-de-both",
+            name = "Hans",
+            phoneE164 = "+491512345678",
+            isGroup = false,
+            preferenceProfileId = null,
+            notes = "",
+            channels = mapOf(
+                MessengerPlatform.TELEGRAM to RecipientChannel("c5", "r-de-both", MessengerPlatform.TELEGRAM, "user:5:6", "@hans", isAvailable = true, isEnabled = false, updatedAt = 1L),
+                MessengerPlatform.WHATSAPP to RecipientChannel("c6", "r-de-both", MessengerPlatform.WHATSAPP, "491512345678@s.whatsapp.net", "+491512345678", isAvailable = true, isEnabled = true, updatedAt = 1L),
+            ),
+            groupIds = emptySet(),
+            updatedAt = 1L,
+        )
+        val ruOnlyWa = Recipient(
+            id = "r-ru-wa",
+            name = "Олег",
+            phoneE164 = "+79160000000",
+            isGroup = false,
+            preferenceProfileId = null,
+            notes = "",
+            channels = mapOf(
+                MessengerPlatform.WHATSAPP to RecipientChannel("c7", "r-ru-wa", MessengerPlatform.WHATSAPP, "79160000000@s.whatsapp.net", "+79160000000", isAvailable = true, isEnabled = true, updatedAt = 1L),
+            ),
+            groupIds = emptySet(),
+            updatedAt = 1L,
+        )
+
+        assertTrue(ruBoth.hasPlus7PhoneOrWhatsApp())
+        assertTrue(ruBoth.shouldPreferTelegramOverWhatsApp())
+        assertTrue(ruViaWaJidOnly.hasPlus7PhoneOrWhatsApp())
+        assertTrue(ruViaWaJidOnly.shouldPreferTelegramOverWhatsApp())
+        assertFalse(foreignBoth.hasPlus7PhoneOrWhatsApp())
+        assertFalse(foreignBoth.shouldPreferTelegramOverWhatsApp())
+        assertTrue(ruOnlyWa.hasPlus7PhoneOrWhatsApp())
+        assertFalse(ruOnlyWa.shouldPreferTelegramOverWhatsApp())
+    }
+
     private data class SentCall(
         val platform: MessengerPlatform,
         val chatId: String,
