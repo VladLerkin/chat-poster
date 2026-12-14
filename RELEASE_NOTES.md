@@ -4,7 +4,12 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (December 2026)
 
-**v1.0.17** (2026-12-14) — Current release
+**v1.0.18** (2026-12-14) — Current release
+
+* **Support the Project:** Added a localized (RU/EN) "Support the Project" card with a DonationAlerts button (opened in the system browser via `LocalUriHandler`) to the Connections tab (`ChatPosterApp.kt`, `AppStrings.kt`), and added a DonationAlerts badge and section to `README.md`.
+* **Maintenance:** Updated `README.md` versions and added a README version sync check to the `update-dependencies` skill.
+
+**v1.0.17** (2026-12-14)
 
 * **Dependency Updates:** Upgraded Go Telegram MTProto client `github.com/gotd/td` from `v0.179.0` to `v0.180.0` in `messenger-core/go.mod`.
 

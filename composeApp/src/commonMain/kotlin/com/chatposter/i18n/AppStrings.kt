@@ -253,6 +253,11 @@ data class AppStrings(
     val keepAliveNotificationText: String,
     val keepAliveChannelName: String,
     val keepAliveChannelDescription: String,
+
+    // Support the Project
+    val supportProjectTitle: String,
+    val supportProjectDescription: String,
+    val supportProjectButton: String,
 ) {
     fun preferenceProfileName(profile: PreferenceProfile): String = when (profile.id) {
         "pref-tg" -> prefOnlyTelegram
@@ -516,6 +521,10 @@ data class AppStrings(
             keepAliveNotificationText = "Поддерживается соединение с мессенджерами",
             keepAliveChannelName = "Соединение с мессенджерами",
             keepAliveChannelDescription = "Не даёт Android заморозить подключение при привязке WhatsApp/MAX и рассылке",
+
+            supportProjectTitle = "Поддержать проект",
+            supportProjectDescription = "Chat Poster — бесплатный open-source проект. Если он оказался полезным, вы можете поддержать его развитие.",
+            supportProjectButton = "Поддержать на DonationAlerts",
         )
 
         val English = AppStrings(
@@ -767,6 +776,10 @@ data class AppStrings(
             keepAliveNotificationText = "Keeping messenger connections alive",
             keepAliveChannelName = "Messenger connection",
             keepAliveChannelDescription = "Prevents Android from freezing connections while pairing WhatsApp/MAX or sending posts",
+
+            supportProjectTitle = "Support the Project",
+            supportProjectDescription = "Chat Poster is a free open-source project. If you find it useful, you can support its development.",
+            supportProjectButton = "Support on DonationAlerts",
         )
     }
 }
