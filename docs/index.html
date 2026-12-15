@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chat Poster — Free Open-Source Telegram, WhatsApp &amp; MAX Broadcaster</title>
+  <meta name="description" content="Chat Poster is a free, open-source, local-first multi-messenger broadcaster for macOS, Windows, Linux, and Android. Write a post once (text, Markdown, photos, videos) and send it to personal chats and groups across Telegram, WhatsApp, and MAX." />
+  <meta name="keywords" content="Chat Poster, Telegram broadcaster, WhatsApp broadcaster, multi-messenger sender, send message to Telegram and WhatsApp at once, open source WhatsApp desktop app, Kotlin Multiplatform, Compose Multiplatform, local-first messenger tool, Android, macOS, Windows, Linux" />
+  <meta name="author" content="Vladislav Iarygin (VladLerkin)" />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://vladlerkin.github.io/chat-poster/" />
+  <link rel="icon" type="image/png" href="icon.png" />
+
+  <!-- Open Graph / Social Preview -->
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://vladlerkin.github.io/chat-poster/" />
+  <meta property="og:title" content="Chat Poster — Write Once, Broadcast to Telegram, WhatsApp &amp; MAX" />
+  <meta property="og:description" content="Free, open-source, local-first multi-messenger broadcaster for macOS, Windows, Linux, and Android. Upload photos and videos once per platform and deliver ordered text &amp; media blocks." />
+  <meta property="og:image" content="https://vladlerkin.github.io/chat-poster/icon.png" />
+  <meta property="og:site_name" content="Chat Poster" />
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="Chat Poster — Free Multi-Messenger Broadcaster" />
+  <meta name="twitter:description" content="Send posts, photos, and videos to Telegram, WhatsApp &amp; MAX from one local-first open-source app (macOS, Windows, Linux, Android)." />
+  <meta name="twitter:image" content="https://vladlerkin.github.io/chat-poster/icon.png" />
+
+  <!-- Schema.org: SoftwareApplication -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Chat Poster",
+    "alternateName": "Chat Poster Multi-Messenger Broadcaster",
+    "description": "Free, open-source, local-first cross-platform application for broadcasting ordered text, Markdown, photos, and videos to personal chats and groups across Telegram, WhatsApp, and MAX from your own accounts.",
+    "applicationCategory": "CommunicationApplication",
+    "operatingSystem": "macOS, Windows, Linux, Android",
+    "softwareVersion": "1.0.19",
+    "url": "https://vladlerkin.github.io/chat-poster/",
+    "downloadUrl": "https://github.com/VladLerkin/chat-poster/releases/latest",
+    "codeRepository": "https://github.com/VladLerkin/chat-poster",
+    "image": "https://vladlerkin.github.io/chat-poster/icon.png",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    },
+    "author": {
+      "@type": "Person",
+      "name": "Vladislav Iarygin",
+      "url": "https://github.com/VladLerkin"
+    },
+    "featureList": [
+      "One-click multi-messenger broadcasting to Telegram, WhatsApp, and MAX",
+      "Block-based post composer with ordered text, Markdown, photos, and videos",
+      "Upload media once per platform and reuse across all recipients with live per-file progress",
+      "Custom overlapping audience groups and per-contact channel preference profiles",
+      "Local-first architecture with zero cloud servers and optional Google Drive sync_data.json sync",
+      "Native installers for macOS (.dmg), Windows (.msi), Linux (.deb), and Android (.apk)"
+    ]
+  }
+  </script>
+
+  <!-- Schema.org: FAQPage for Google & AI Search (Gemini, Perplexity, ChatGPT) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "How can I send the same message and photos to Telegram and WhatsApp at once?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Chat Poster lets you connect your personal Telegram, WhatsApp, and MAX accounts locally, organize contacts into audience groups, compose a post with text, Markdown, photos, and videos, and send it to all selected recipients across platforms in one click."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Is Chat Poster free and open-source?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes. Chat Poster is 100% free and open-source on GitHub (VladLerkin/chat-poster) with no subscriptions, no ads, and no cloud intermediary."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Does Chat Poster store my Telegram or WhatsApp sessions in the cloud?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "No. Chat Poster is strictly local-first. Your messenger sessions stay exclusively on your own device. Optional cross-device sync (sync_data.json via Google Drive) only merges your contacts, groups, and channel preferences."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Which operating systems does Chat Poster support?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Chat Poster runs natively on macOS (.dmg), Windows (.msi), Linux (.deb), and Android 8.0+ (.apk), built with Kotlin Multiplatform, Compose Multiplatform, and a bundled pure-Go protocol engine."
+        }
+      }
+    ]
+  }
+  </script>
+
+  <style>
+    :root {
+      --bg: #0b1020;
+      --surface: #131a2e;
+      --surface-2: #1a233d;
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #eef2ff;
+      --muted: #9aa7c7;
+      --accent: #4f8cff;
+      --accent-hover: #6aa0ff;
+      --green: #34d399;
+      --orange: #f59e0b;
+      --radius: 14px;
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f6f8fc;
+        --surface: #ffffff;
+        --surface-2: #eef2fa;
+        --border: rgba(15, 23, 42, 0.1);
+        --text: #0f172a;
+        --muted: #475569;
+        --accent: #2563eb;
+        --accent-hover: #1d4ed8;
+        --green: #059669;
+        --orange: #d97706;
+      }
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .container {
+      max-width: 1020px;
+      margin: 0 auto;
+      padding: 0 20px;
+    }
+
+    header {
+      padding: 20px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      color: var(--text);
+      font-weight: 700;
+      font-size: 1.15rem;
+    }
+
+    .brand img {
+      width: 36px;
+      height: 36px;
+      border-radius: 9px;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      flex-wrap: wrap;
+      font-size: 0.95rem;
+    }
+
+    .nav-links a { color: var(--muted); }
+    .nav-links a:hover { color: var(--text); text-decoration: none; }
+
+    .hero {
+      padding: 64px 0 48px;
+      text-align: center;
+    }
+
+    .hero-icon {
+      width: 88px;
+      height: 88px;
+      border-radius: 22px;
+      margin-bottom: 20px;
+      box-shadow: 0 12px 32px rgba(79, 140, 255, 0.25);
+    }
+
+    .pill {
+      display: inline-block;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--green);
+      font-size: 0.85rem;
+      font-weight: 600;
+      margin-bottom: 16px;
+    }
+
+    h1 {
+      font-size: clamp(2rem, 4.5vw, 3.1rem);
+      line-height: 1.15;
+      margin: 0 auto 16px;
+      max-width: 780px;
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      font-size: 1.15rem;
+      color: var(--muted);
+      max-width: 680px;
+      margin: 0 auto 32px;
+    }
+
+    .cta-row {
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 20px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 22px;
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 1rem;
+      border: 1px solid transparent;
+      transition: transform 0.12s ease, background 0.15s ease;
+    }
+
+    .btn:hover { text-decoration: none; transform: translateY(-1px); }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    .btn-primary:hover { background: var(--accent-hover); }
+
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--text);
+      border-color: var(--border);
+    }
+
+    .btn-secondary:hover { background: var(--surface-2); }
+
+    .btn-donate {
+      background: #f57507;
+      color: #ffffff;
+    }
+
+    .btn-donate:hover { background: #dc6604; }
+
+    .platforms {
+      display: flex;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 14px;
+    }
+
+    .platform-chip {
+      padding: 6px 12px;
+      border-radius: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+
+    .platform-chip strong { color: var(--text); }
+
+    section {
+      padding: 44px 0;
+      border-top: 1px solid var(--border);
+    }
+
+    h2 {
+      font-size: 1.75rem;
+      margin: 0 0 10px;
+      letter-spacing: -0.01em;
+    }
+
+    .section-lead {
+      color: var(--muted);
+      margin: 0 0 28px;
+      max-width: 720px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+    }
+
+    .card h3 {
+      margin: 0 0 8px;
+      font-size: 1.08rem;
+    }
+
+    .card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+
+    .video-box {
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: var(--radius);
+      padding: 28px;
+      text-align: center;
+      color: var(--muted);
+    }
+
+    .video-frame {
+      position: relative;
+      width: 100%;
+      max-width: 760px;
+      margin: 0 auto;
+      aspect-ratio: 16 / 9;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+
+    .video-frame iframe {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+    }
+
+    .faq-list {
+      display: grid;
+      gap: 14px;
+    }
+
+    .faq-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+    }
+
+    .faq-item h3 {
+      margin: 0 0 6px;
+      font-size: 1.05rem;
+    }
+
+    .faq-item p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+
+    footer {
+      padding: 36px 0 48px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.9rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+
+    .footer-links {
+      display: flex;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="https://vladlerkin.github.io/chat-poster/">
+        <img src="icon.png" alt="Chat Poster app icon" />
+        <span>Chat Poster</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#features">Features</a>
+        <a href="#download">Download</a>
+        <a href="#video">Guides &amp; Updates</a>
+        <a href="#faq">FAQ</a>
+        <a href="https://github.com/VladLerkin/chat-poster" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero" style="border-top: none;">
+      <img class="hero-icon" src="icon.png" alt="Chat Poster logo" />
+      <div>
+        <span class="pill" id="latest-version-pill">Free &amp; Open Source • v1.0.19</span>
+      </div>
+      <h1>Write once. Broadcast to Telegram, WhatsApp &amp; MAX.</h1>
+      <p class="subtitle">
+        A fast, local-first cross-platform broadcaster for your personal accounts.
+        Organize contacts into audience groups, compose ordered text &amp; media posts, upload photos and videos once per messenger, and deliver cleanly — with zero cloud servers or subscriptions.
+      </p>
+
+      <div class="cta-row" id="download">
+        <a class="btn btn-primary" id="download-latest-btn" href="https://github.com/VladLerkin/chat-poster/releases/latest" target="_blank" rel="noopener">
+          ⬇️ Download Latest Release
+        </a>
+        <a class="btn btn-secondary" href="https://github.com/VladLerkin/chat-poster" target="_blank" rel="noopener">
+          ⭐ View on GitHub
+        </a>
+        <a class="btn btn-secondary" href="https://github.com/VladLerkin/chat-poster/blob/main/RELEASE_NOTES.md" target="_blank" rel="noopener">
+          📄 Release Notes
+        </a>
+        <a class="btn btn-donate" href="https://www.donationalerts.com/r/vladlerkin" target="_blank" rel="noopener">
+          ❤️ Support the Project
+        </a>
+      </div>
+
+      <div class="platforms" aria-label="Supported Platforms">
+        <span class="platform-chip">🖥️ <strong>macOS</strong> (.dmg)</span>
+        <span class="platform-chip">🪟 <strong>Windows</strong> (.msi)</span>
+        <span class="platform-chip">🐧 <strong>Linux</strong> (.deb)</span>
+        <span class="platform-chip">📱 <strong>Android 8.0+</strong> (.apk)</span>
+      </div>
+    </section>
+
+    <section id="features">
+      <h2>Why Chat Poster?</h2>
+      <p class="section-lead">
+        Built with Kotlin Multiplatform, Compose Multiplatform, and a bundled pure-Go protocol engine so everything runs locally on your own computer or phone.
+      </p>
+      <div class="grid">
+        <article class="card">
+          <h3>📤 Multi-Messenger Broadcasting</h3>
+          <p>Send updates to personal chats and groups across <strong>Telegram</strong>, <strong>WhatsApp</strong>, and <strong>MAX</strong> in a single workflow, with automatic Markdown conversion per platform.</p>
+        </article>
+        <article class="card">
+          <h3>⚡ Upload Once, Send to Everyone</h3>
+          <p>Photos and videos are uploaded once per messenger and reused by server reference across all recipients, with live per-file upload progress and clear broadcast stages.</p>
+        </article>
+        <article class="card">
+          <h3>🧱 Block-Based Narrative Composer</h3>
+          <p>Build posts from ordered text and media blocks (Text → Photos/Videos → Text), reorder blocks and thumbnails, use the quick emoji picker, or share media straight from your Android Gallery.</p>
+        </article>
+        <article class="card">
+          <h3>👥 Audience Groups &amp; Channel Profiles</h3>
+          <p>Create overlapping groups (Family, Friends, Clients, Community) and choose 1–2 preferred messengers per contact with automatic deduplication so nobody receives duplicates.</p>
+        </article>
+        <article class="card">
+          <h3>🔒 Local-First Privacy</h3>
+          <p>No third-party cloud servers, no monthly fees, and no session uploads. Your Telegram, WhatsApp, and MAX sessions stay strictly on your own device.</p>
+        </article>
+        <article class="card">
+          <h3>☁️ Optional Cross-Device Sync</h3>
+          <p>Sync your contacts, groups, and channel preferences between macOS/Windows/Linux and Android via a single <code>sync_data.json</code> file (e.g. on Google Drive).</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="video">
+      <h2>Video Tutorials &amp; What’s New</h2>
+      <p class="section-lead">
+        Quick walkthroughs and release highlights. Follow the changelog on GitHub to see every new feature and improvement.
+      </p>
+
+      <!--
+        To embed a YouTube video tutorial here, replace the .video-box div below with:
+        <div class="video-frame">
+          <iframe
+            src="https://www.youtube.com/embed/YOUR_YOUTUBE_VIDEO_ID"
+            title="Chat Poster Tutorial"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allowfullscreen>
+          </iframe>
+        </div>
+      -->
+      <div class="video-box">
+        <p style="margin: 0 0 12px;"><strong>🎬 Video walkthroughs coming soon</strong></p>
+        <p style="margin: 0 0 16px;">Check the latest updates, installers, and full setup instructions in the release notes and README.</p>
+        <a class="btn btn-secondary" href="https://github.com/VladLerkin/chat-poster/blob/main/RELEASE_NOTES.md" target="_blank" rel="noopener">
+          View Full Changelog →
+        </a>
+      </div>
+    </section>
+
+    <section id="faq">
+      <h2>Frequently Asked Questions</h2>
+      <div class="faq-list">
+        <div class="faq-item">
+          <h3>How can I send the same message and photos to Telegram and WhatsApp at once?</h3>
+          <p>Install Chat Poster on Desktop or Android, connect your Telegram, WhatsApp, and/or MAX accounts in the Connections tab, group your contacts, write your post once, and tap Send. Chat Poster formats the text for each messenger, uploads media once per platform, and delivers to every selected recipient.</p>
+        </div>
+        <div class="faq-item">
+          <h3>Is Chat Poster free and open-source?</h3>
+          <p>Yes. The entire source code (Kotlin Multiplatform UI + pure-Go protocol engine) is open-source on <a href="https://github.com/VladLerkin/chat-poster" target="_blank" rel="noopener">GitHub</a> and completely free to use.</p>
+        </div>
+        <div class="faq-item">
+          <h3>Are my messenger credentials or chats sent to any external server?</h3>
+          <p>No. Chat Poster connects directly from your device to Telegram, WhatsApp, and MAX. Sessions remain strictly local on your device.</p>
+        </div>
+        <div class="faq-item">
+          <h3>How do updates work on Desktop and Android?</h3>
+          <p>Chat Poster includes a built-in GitHub Releases update checker that notifies you when a new version is available and lets you download the latest installer (.dmg, .msi, .deb, or .apk).</p>
+        </div>
+      </div>
+    </section>
+    <section id="support">
+      <h2>Support the Project</h2>
+      <p class="section-lead">
+        Chat Poster is 100% free, open-source, and ad-free. If it saves you time when sending updates across Telegram, WhatsApp, and MAX, you can support ongoing development.
+      </p>
+      <a class="btn btn-donate" href="https://www.donationalerts.com/r/vladlerkin" target="_blank" rel="noopener">
+        ❤️ Support on DonationAlerts
+      </a>
+    </section>
+  </main>
+
+  <footer class="container">
+    <div>
+      <strong>Chat Poster</strong> — Open-source multi-messenger broadcaster by <a href="https://github.com/VladLerkin" target="_blank" rel="noopener">VladLerkin</a>.
+    </div>
+    <div class="footer-links">
+      <a href="https://github.com/VladLerkin/chat-poster" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/VladLerkin/chat-poster/releases" target="_blank" rel="noopener">Releases</a>
+      <a href="https://github.com/VladLerkin/chat-poster/blob/main/RELEASE_NOTES.md" target="_blank" rel="noopener">Changelog</a>
+      <a href="https://www.donationalerts.com/r/vladlerkin" target="_blank" rel="noopener">Support Project ❤️</a>
+    </div>
+  </footer>
+
+  <script>
+    // Automatically refresh the displayed latest version from GitHub Releases
+    fetch("https://api.github.com/repos/VladLerkin/chat-poster/releases/latest")
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (!data || !data.tag_name) return;
+        var pill = document.getElementById("latest-version-pill");
+        if (pill) pill.textContent = "Free & Open Source • " + data.tag_name;
+        var btn = document.getElementById("download-latest-btn");
+        if (btn && data.html_url) btn.href = data.html_url;
+      })
+      .catch(function () {});
+  </script>
+</body>
+</html>
