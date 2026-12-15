@@ -244,21 +244,42 @@ class DomainLogicTest {
             target("r2", "Борис", MessengerPlatform.WHATSAPP, "wa-2"),
         )
 
-        var lastProgress: SendBatchProgress? = null
+        val progressEvents = mutableListOf<SendBatchProgress>()
         SendQueueRunner.run(
             targets = targets,
             blocks = blocks,
             bridge = bridge,
             repository = null,
-            onProgress = { lastProgress = it },
+            onProgress = { progressEvents += it },
             blockDelayMs = { 0L },
             targetDelayMs = { 0L },
         )
+        val lastProgress = progressEvents.lastOrNull()
 
-        // Media uploaded once per platform with deduplicated paths
-        assertEquals(2, bridge.uploadCalls.size)
-        assertEquals(MessengerPlatform.TELEGRAM to listOf("/p/1.jpg", "/p/2.jpg", "/p/3.mp4"), bridge.uploadCalls[0])
-        assertEquals(MessengerPlatform.WHATSAPP to listOf("/p/1.jpg", "/p/2.jpg", "/p/3.mp4"), bridge.uploadCalls[1])
+        // Media uploaded once per platform (deduplicated), one file at a time for live upload progress
+        assertEquals(
+            listOf(
+                MessengerPlatform.TELEGRAM to listOf("/p/1.jpg"),
+                MessengerPlatform.TELEGRAM to listOf("/p/2.jpg"),
+                MessengerPlatform.TELEGRAM to listOf("/p/3.mp4"),
+                MessengerPlatform.WHATSAPP to listOf("/p/1.jpg"),
+                MessengerPlatform.WHATSAPP to listOf("/p/2.jpg"),
+                MessengerPlatform.WHATSAPP to listOf("/p/3.mp4"),
+            ),
+            bridge.uploadCalls,
+        )
+
+        val uploadEvents = progressEvents.filter { it.stage == SendBatchStage.UPLOADING_MEDIA }
+        assertEquals(6, uploadEvents.size)
+        assertEquals(6, uploadEvents.first().totalUploadFiles)
+        assertEquals(0, uploadEvents.first().uploadedFilesCount)
+        assertEquals(5, uploadEvents.last().uploadedFilesCount)
+        assertEquals(MessengerPlatform.TELEGRAM, uploadEvents.first().uploadPlatform)
+        assertEquals("1.jpg", uploadEvents.first().uploadFileName)
+        assertEquals(MessengerPlatform.WHATSAPP, uploadEvents.last().uploadPlatform)
+        assertEquals("3.mp4", uploadEvents.last().uploadFileName)
+        assertTrue(progressEvents.any { it.stage == SendBatchStage.SENDING_MESSAGES })
+        assertEquals(SendBatchStage.FINISHED, lastProgress?.stage)
 
         // 5 non-empty blocks * 2 targets = 10 calls in exact narrative order per recipient
         assertEquals(

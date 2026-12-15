@@ -4,7 +4,12 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (December 2026)
 
-**v1.0.18** (2026-12-14) — Current release
+**v1.0.19** (2026-12-15) — Current release
+
+* **Per-File Media Upload Progress & Clear Broadcast Stages:** Updated `SendQueueRunner` to upload deduplicated media files one at a time per platform (still uploaded once per platform and reused across all recipients), emitting live per-file progress (`SendBatchStage.UPLOADING_MEDIA` → `SENDING_MESSAGES` → `FINISHED`) and giving each file its own Go engine timeout.
+* **Responsive Composer Progress UI & Sticky Send Bar:** Added explicit stage headers, an animated indeterminate progress bar and file counter during media upload, a live spinner + stage progress bar in the sticky bottom send bar, and automatic scroll to the progress card when a broadcast starts (`ChatPosterApp.kt`, `AppStrings.kt`).
+
+**v1.0.18** (2026-12-14)
 
 * **Support the Project:** Added a localized (RU/EN) "Support the Project" card with a DonationAlerts button (opened in the system browser via `LocalUriHandler`) to the Connections tab (`ChatPosterApp.kt`, `AppStrings.kt`), and added a DonationAlerts badge and section to `README.md`.
 * **Maintenance:** Updated `README.md` versions and added a README version sync check to the `update-dependencies` skill.

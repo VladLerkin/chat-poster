@@ -20,11 +20,22 @@ data class SendItemState(
     val error: String? = null,
 )
 
+enum class SendBatchStage {
+    UPLOADING_MEDIA,
+    SENDING_MESSAGES,
+    FINISHED,
+}
+
 data class SendBatchProgress(
     val batchId: String,
     val phaseLabel: String,
     val items: List<SendItemState>,
     val isRunning: Boolean,
+    val stage: SendBatchStage = if (isRunning) SendBatchStage.SENDING_MESSAGES else SendBatchStage.FINISHED,
+    val uploadPlatform: MessengerPlatform? = null,
+    val uploadFileName: String? = null,
+    val uploadedFilesCount: Int = 0,
+    val totalUploadFiles: Int = 0,
 ) {
     val sentCount: Int get() = items.count { it.status == SendItemStatus.SENT }
     val failedCount: Int get() = items.count { it.status == SendItemStatus.FAILED }
@@ -56,40 +67,78 @@ object SendQueueRunner {
         val states = targets.map { SendItemState(it) }.toMutableList()
         val platformsInvolved = targets.map { it.platform }.distinct()
 
-        fun emit(phase: String, running: Boolean) {
+        val uniqueAttachments = sendableBlocks.allAttachments()
+        val totalUploadFiles = uniqueAttachments.size * platformsInvolved.size
+        var uploadedFilesCount = 0
+
+        fun emit(
+            phase: String,
+            running: Boolean,
+            stage: SendBatchStage,
+            uploadPlatform: MessengerPlatform? = null,
+            uploadFileName: String? = null,
+        ) {
             onProgress(
                 SendBatchProgress(
                     batchId = batchId,
                     phaseLabel = phase,
                     items = states.toList(),
                     isRunning = running,
+                    stage = stage,
+                    uploadPlatform = uploadPlatform,
+                    uploadFileName = uploadFileName,
+                    uploadedFilesCount = uploadedFilesCount,
+                    totalUploadFiles = totalUploadFiles,
                 )
             )
         }
 
-        // Step 1: Upload all unique media across all blocks ONCE per platform
-        val uniqueAttachments = sendableBlocks.allAttachments()
+        // Step 1: Upload all unique media across all blocks ONCE per platform (one file at a time for live progress)
         val uploadedByPlatform = mutableMapOf<MessengerPlatform, Map<String, UploadedMedia>>()
         val uploadErrorsByPlatform = mutableMapOf<MessengerPlatform, String>()
 
         if (uniqueAttachments.isNotEmpty()) {
-            val filePaths = uniqueAttachments.map { it.localPath }
             for (platform in platformsInvolved) {
-                emit(AppLocalization.strings.sendUploadingMedia(uniqueAttachments.size, platform.label), true)
-                val res = bridge.uploadMedia(platform, filePaths)
-                res.onSuccess { uploadedList ->
-                    val byPath = LinkedHashMap<String, UploadedMedia>(uploadedList.size)
-                    uploadedList.forEachIndexed { idx, uploaded ->
-                        if (uploaded.localPath.isNotBlank()) {
-                            byPath[uploaded.localPath] = uploaded
+                val byPath = LinkedHashMap<String, UploadedMedia>(uniqueAttachments.size)
+                var platformFailed = false
+                for ((idx, attachment) in uniqueAttachments.withIndex()) {
+                    emit(
+                        phase = AppLocalization.strings.sendUploadingMediaFile(
+                            platform.label,
+                            idx + 1,
+                            uniqueAttachments.size,
+                            attachment.fileName,
+                        ),
+                        running = true,
+                        stage = SendBatchStage.UPLOADING_MEDIA,
+                        uploadPlatform = platform,
+                        uploadFileName = attachment.fileName,
+                    )
+                    val res = bridge.uploadMedia(platform, listOf(attachment.localPath))
+                    res.onSuccess { uploadedList ->
+                        val uploaded = uploadedList.firstOrNull()
+                        if (uploaded == null) {
+                            uploadErrorsByPlatform[platform] = "Empty upload response for ${attachment.fileName}"
+                            platformFailed = true
+                        } else {
+                            if (uploaded.localPath.isNotBlank()) {
+                                byPath[uploaded.localPath] = uploaded
+                            }
+                            byPath.putIfAbsent(attachment.localPath, uploaded)
+                            uploadedFilesCount++
                         }
-                        if (idx < filePaths.size) {
-                            byPath.putIfAbsent(filePaths[idx], uploaded)
-                        }
+                    }.onFailure {
+                        uploadErrorsByPlatform[platform] = it.message ?: it.toString()
+                        platformFailed = true
                     }
+                    if (platformFailed) {
+                        // Advance counter past skipped files for this platform so totals stay consistent
+                        uploadedFilesCount += (uniqueAttachments.size - idx)
+                        break
+                    }
+                }
+                if (!platformFailed) {
                     uploadedByPlatform[platform] = byPath
-                }.onFailure {
-                    uploadErrorsByPlatform[platform] = it.message ?: it.toString()
                 }
             }
         }
@@ -116,7 +165,7 @@ object SendQueueRunner {
                     error = AppLocalization.strings.sendMediaUploadError(uploadErr),
                 )
                 repository?.logSendResult(batchId, item.target.recipient.id, platform, "FAILED", uploadErr)
-                emit(AppLocalization.strings.sendProgressStep(i + 1, states.size), true)
+                emit(AppLocalization.strings.sendProgressStep(i + 1, states.size), true, SendBatchStage.SENDING_MESSAGES)
                 continue
             }
 
@@ -124,7 +173,7 @@ object SendQueueRunner {
                 val msg = AppLocalization.strings.sendMissingChatIdOrPhone(platform.label)
                 states[i] = item.copy(status = SendItemStatus.FAILED, error = msg)
                 repository?.logSendResult(batchId, item.target.recipient.id, platform, "FAILED", msg)
-                emit(AppLocalization.strings.sendProgressStep(i + 1, states.size), true)
+                emit(AppLocalization.strings.sendProgressStep(i + 1, states.size), true, SendBatchStage.SENDING_MESSAGES)
                 continue
             }
 
@@ -153,7 +202,7 @@ object SendQueueRunner {
                         states.size,
                     )
                 }
-                emit(stepLabel, true)
+                emit(stepLabel, true, SendBatchStage.SENDING_MESSAGES)
 
                 val result = when (block) {
                     is PostBlock.Text -> {
@@ -207,7 +256,7 @@ object SendQueueRunner {
                 repository?.logSendResult(batchId, item.target.recipient.id, platform, "FAILED", failedError)
             }
 
-            emit(AppLocalization.strings.sendProgressStep(i + 1, states.size), true)
+            emit(AppLocalization.strings.sendProgressStep(i + 1, states.size), true, SendBatchStage.SENDING_MESSAGES)
 
             // Human-like delay between sends to different targets (2.0 - 4.0 sec), skip after last item
             if (i < states.lastIndex) {
@@ -216,6 +265,6 @@ object SendQueueRunner {
             }
         }
 
-        emit(AppLocalization.strings.sendFinished(states.count { it.status == SendItemStatus.SENT }, states.size), false)
+        emit(AppLocalization.strings.sendFinished(states.count { it.status == SendItemStatus.SENT }, states.size), false, SendBatchStage.FINISHED)
     }
 }

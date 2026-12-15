@@ -51,6 +51,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -109,6 +110,7 @@ import com.chatposter.domain.PostBlock
 import com.chatposter.domain.PreferenceProfile
 import com.chatposter.domain.Recipient
 import com.chatposter.domain.SendBatchProgress
+import com.chatposter.domain.SendBatchStage
 import com.chatposter.domain.SendItemStatus
 import com.chatposter.domain.SendQueueRunner
 import com.chatposter.domain.allAttachments
@@ -727,13 +729,20 @@ private fun ComposerScreen(
     }
 
     val isSending = sendProgress?.isRunning == true
+    val scrollState = rememberScrollState()
+
+    LaunchedEffect(sendProgress?.batchId) {
+        if (sendProgress != null) {
+            scrollState.animateScrollTo(scrollState.maxValue)
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -1125,10 +1134,51 @@ private fun ComposerScreen(
             sendProgress?.let { progress ->
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val stageTitle = when (progress.stage) {
+                            SendBatchStage.UPLOADING_MEDIA -> s.sendStageUploadingTitle
+                            SendBatchStage.SENDING_MESSAGES -> if (progress.totalUploadFiles > 0) s.sendStageSendingTitle else null
+                            SendBatchStage.FINISHED -> s.sendStageFinishedTitle
+                        }
+                        if (stageTitle != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (progress.isRunning) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                    )
+                                }
+                                Text(
+                                    text = stageTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (progress.isRunning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+
                         Text(progress.phaseLabel, fontWeight = FontWeight.Medium)
-                        val done = progress.sentCount + progress.failedCount
-                        val fraction = if (progress.items.isEmpty()) 0f else done.toFloat() / progress.items.size
-                        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+
+                        if (progress.stage == SendBatchStage.UPLOADING_MEDIA) {
+                            Text(
+                                text = s.sendUploadingMediaHint,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            if (progress.totalUploadFiles > 1) {
+                                Text(
+                                    text = s.sendUploadedFilesCounter(progress.uploadedFilesCount, progress.totalUploadFiles),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        } else {
+                            val done = progress.sentCount + progress.failedCount
+                            val fraction = if (progress.items.isEmpty()) 0f else done.toFloat() / progress.items.size
+                            LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                        }
 
                         for (item in progress.items) {
                             val icon = when (item.status) {
@@ -1173,23 +1223,58 @@ private fun ComposerScreen(
 
         // Sticky send bar always visible at the bottom of the Composer screen
         Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
-            Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                Button(
-                    onClick = { showConfirmSendDialog = true },
-                    enabled = !isSending && deliveryPlan.targets.isNotEmpty() && sendableBlocks.isNotEmpty(),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        when {
-                            isSending -> s.sendBarSending
-                            selectedGroupIds.isEmpty() -> s.sendBarSelectGroupFirst
-                            deliveryPlan.targets.isEmpty() -> s.sendBarNoActiveChats
-                            sendableBlocks.isEmpty() -> s.sendBarEnterTextOrFile
-                            else -> s.sendBarSendCount(deliveryPlan.targets.size)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                val activeProgress = sendProgress?.takeIf { it.isRunning }
+                if (activeProgress != null) {
+                    if (activeProgress.stage == SendBatchStage.UPLOADING_MEDIA) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    } else {
+                        val done = activeProgress.sentCount + activeProgress.failedCount
+                        val fraction = if (activeProgress.items.isEmpty()) 0f else done.toFloat() / activeProgress.items.size
+                        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+                Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Button(
+                        onClick = { showConfirmSendDialog = true },
+                        enabled = !isSending && deliveryPlan.targets.isNotEmpty() && sendableBlocks.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (isSending) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null)
                         }
-                    )
+                        Spacer(Modifier.width(8.dp))
+                        val sendingLabel = activeProgress?.let { p ->
+                            when (p.stage) {
+                                SendBatchStage.UPLOADING_MEDIA -> s.sendBarUploadingMedia(
+                                    p.uploadPlatform?.label.orEmpty(),
+                                    minOf(p.uploadedFilesCount + 1, maxOf(p.totalUploadFiles, 1)),
+                                    maxOf(p.totalUploadFiles, 1),
+                                )
+                                SendBatchStage.SENDING_MESSAGES -> s.sendBarSendingProgress(
+                                    p.sentCount + p.failedCount,
+                                    p.items.size,
+                                )
+                                SendBatchStage.FINISHED -> s.sendBarSending
+                            }
+                        } ?: s.sendBarSending
+                        Text(
+                            text = when {
+                                isSending -> sendingLabel
+                                selectedGroupIds.isEmpty() -> s.sendBarSelectGroupFirst
+                                deliveryPlan.targets.isEmpty() -> s.sendBarNoActiveChats
+                                sendableBlocks.isEmpty() -> s.sendBarEnterTextOrFile
+                                else -> s.sendBarSendCount(deliveryPlan.targets.size)
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }

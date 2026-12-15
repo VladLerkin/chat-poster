@@ -239,6 +239,14 @@ data class AppStrings(
 
     // SendQueueRunner
     val sendUploadingMedia: (count: Int, platform: String) -> String,
+    val sendUploadingMediaFile: (platform: String, current: Int, total: Int, fileName: String) -> String,
+    val sendStageUploadingTitle: String,
+    val sendStageSendingTitle: String,
+    val sendStageFinishedTitle: String,
+    val sendUploadingMediaHint: String,
+    val sendUploadedFilesCounter: (done: Int, total: Int) -> String,
+    val sendBarUploadingMedia: (platform: String, current: Int, total: Int) -> String,
+    val sendBarSendingProgress: (done: Int, total: Int) -> String,
     val sendMediaUploadError: (error: String) -> String,
     val sendProgressStep: (current: Int, total: Int) -> String,
     val sendMissingChatIdOrPhone: (platform: String) -> String,
@@ -506,6 +514,16 @@ data class AppStrings(
             syncCannotOpenForWrite = "Не удалось открыть файл для записи",
 
             sendUploadingMedia = { count, platform -> "Загрузка медиа ($count шт.) в $platform (один раз)..." },
+            sendUploadingMediaFile = { platform, current, total, fileName ->
+                "Загрузка в $platform ($current/$total): $fileName..."
+            },
+            sendStageUploadingTitle = "Этап 1/2: Загрузка медиа на сервер",
+            sendStageSendingTitle = "Этап 2/2: Отправка получателям",
+            sendStageFinishedTitle = "Рассылка завершена",
+            sendUploadingMediaHint = "Фото и видео загружаются один раз на платформу — после этого отправка по контактам пойдёт быстро",
+            sendUploadedFilesCounter = { done, total -> "Загружено файлов: $done из $total" },
+            sendBarUploadingMedia = { platform, current, total -> "Загрузка медиа в $platform ($current/$total)..." },
+            sendBarSendingProgress = { done, total -> "Отправка ($done/$total)..." },
             sendMediaUploadError = { err -> "Ошибка загрузки медиа: $err" },
             sendProgressStep = { current, total -> "Отправка ($current/$total)..." },
             sendMissingChatIdOrPhone = { platform -> "Не задан chat_id или номер телефона для $platform" },
@@ -761,6 +779,16 @@ data class AppStrings(
             syncCannotOpenForWrite = "Failed to open file for writing",
 
             sendUploadingMedia = { count, platform -> "Uploading media ($count) to $platform (once)..." },
+            sendUploadingMediaFile = { platform, current, total, fileName ->
+                "Uploading to $platform ($current/$total): $fileName..."
+            },
+            sendStageUploadingTitle = "Step 1/2: Uploading media to server",
+            sendStageSendingTitle = "Step 2/2: Sending to recipients",
+            sendStageFinishedTitle = "Broadcast finished",
+            sendUploadingMediaHint = "Photos and videos are uploaded once per platform — delivery to recipients will be fast afterward",
+            sendUploadedFilesCounter = { done, total -> "Uploaded files: $done of $total" },
+            sendBarUploadingMedia = { platform, current, total -> "Uploading media to $platform ($current/$total)..." },
+            sendBarSendingProgress = { done, total -> "Sending ($done/$total)..." },
             sendMediaUploadError = { err -> "Media upload error: $err" },
             sendProgressStep = { current, total -> "Sending ($current/$total)..." },
             sendMissingChatIdOrPhone = { platform -> "Missing chat_id or phone number for $platform" },
