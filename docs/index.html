@@ -373,34 +373,6 @@
       font-size: 0.95rem;
     }
 
-    .video-box {
-      background: var(--surface);
-      border: 1px dashed var(--border);
-      border-radius: var(--radius);
-      padding: 28px;
-      text-align: center;
-      color: var(--muted);
-    }
-
-    .video-frame {
-      position: relative;
-      width: 100%;
-      max-width: 760px;
-      margin: 0 auto;
-      aspect-ratio: 16 / 9;
-      border-radius: 12px;
-      overflow: hidden;
-      border: 1px solid var(--border);
-    }
-
-    .video-frame iframe {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      border: 0;
-    }
-
     .faq-list {
       display: grid;
       gap: 14px;
@@ -453,7 +425,6 @@
       <nav class="nav-links" aria-label="Primary">
         <a href="#features">Features</a>
         <a href="#download">Download</a>
-        <a href="#video">Guides &amp; Updates</a>
         <a href="#faq">FAQ</a>
         <a href="https://github.com/VladLerkin/chat-poster" target="_blank" rel="noopener">GitHub</a>
       </nav>
@@ -534,32 +505,6 @@
           <h3>☁️ Optional Cross-Device Sync</h3>
           <p>Sync your contacts, groups, and channel preferences between macOS/Windows/Linux and Android via a single <code>sync_data.json</code> file (e.g. on Google Drive).</p>
         </article>
-      </div>
-    </section>
-
-    <section id="video">
-      <h2>Video Tutorials &amp; What’s New</h2>
-      <p class="section-lead">
-        Quick walkthroughs and release highlights. Follow the changelog on GitHub to see every new feature and improvement.
-      </p>
-
-      <!--
-        To embed a YouTube video tutorial here, replace the .video-box div below with:
-        <div class="video-frame">
-          <iframe
-            src="https://www.youtube.com/embed/YOUR_YOUTUBE_VIDEO_ID"
-            title="Chat Poster Tutorial"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-            allowfullscreen>
-          </iframe>
-        </div>
-      -->
-      <div class="video-box">
-        <p style="margin: 0 0 12px;"><strong>🎬 Video walkthroughs coming soon</strong></p>
-        <p style="margin: 0 0 16px;">Check the latest updates, installers, and full setup instructions in the release notes and README.</p>
-        <a class="btn btn-secondary" href="https://github.com/VladLerkin/chat-poster/blob/main/RELEASE_NOTES.md" target="_blank" rel="noopener">
-          View Full Changelog →
-        </a>
       </div>
     </section>
 
