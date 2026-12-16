@@ -4,7 +4,12 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (December 2026)
 
-**v1.0.19** (2026-12-15) — Current release
+**v1.0.20** (2026-12-16) — Current release
+
+* **Reuse Uploaded Media While Post Remains Open:** Added `PostMediaUploadCache` in `SendQueueRunner` and `ChatPosterApp` so media attachments already uploaded to Telegram, WhatsApp, or MAX are reused when sending the same open post to additional groups/recipients or retrying failed items. Newly added files or newly targeted platforms are uploaded incrementally, removed attachments are pruned automatically, stale/expired handles trigger a one-time re-upload fallback, and platform logout clears cached handles in both Kotlin and Go connectors.
+* **CI & Release Reliability:** Added `.github/gradle/00-maven-central-mirror.init.gradle` to `.github/workflows/ci.yml` and `.github/workflows/release.yml` to route Maven Central downloads through Google's public mirror first with Maven Central as fallback, preventing GitHub Actions shared-IP transient resolution failures.
+
+**v1.0.19** (2026-12-15)
 
 * **Per-File Media Upload Progress & Clear Broadcast Stages:** Updated `SendQueueRunner` to upload deduplicated media files one at a time per platform (still uploaded once per platform and reused across all recipients), emitting live per-file progress (`SendBatchStage.UPLOADING_MEDIA` → `SENDING_MESSAGES` → `FINISHED`) and giving each file its own Go engine timeout.
 * **Responsive Composer Progress UI & Sticky Send Bar:** Added explicit stage headers, an animated indeterminate progress bar and file counter during media upload, a live spinner + stage progress bar in the sticky bottom send bar, and automatic scroll to the progress card when a broadcast starts (`ChatPosterApp.kt`, `AppStrings.kt`).

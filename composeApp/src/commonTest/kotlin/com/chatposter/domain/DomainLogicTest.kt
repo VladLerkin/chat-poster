@@ -166,9 +166,11 @@ class DomainLogicTest {
 
     private class FakeBridge(
         private val failOnCallIndex: Int? = null,
+        private val failMessage: String = "simulated network error",
     ) : MessengerBridge {
         val uploadCalls = mutableListOf<Pair<MessengerPlatform, List<String>>>()
         val sentCalls = mutableListOf<SentCall>()
+        private var uploadSeq = 0
 
         override suspend fun getStatus(): Result<EngineStatus> = error("unused")
         override suspend fun startWhatsAppLogin(): Result<String> = error("unused")
@@ -185,8 +187,9 @@ class DomainLogicTest {
         override suspend fun uploadMedia(platform: MessengerPlatform, filePaths: List<String>): Result<List<UploadedMedia>> {
             uploadCalls += platform to filePaths
             return Result.success(
-                filePaths.mapIndexed { idx, p ->
-                    UploadedMedia(localPath = p, handle = "${platform.name}-$idx", mimeType = "image/jpeg", isVideo = p.endsWith(".mp4"))
+                filePaths.map { p ->
+                    val seq = uploadSeq++
+                    UploadedMedia(localPath = p, handle = "${platform.name}-$seq", mimeType = "image/jpeg", isVideo = p.endsWith(".mp4"))
                 }
             )
         }
@@ -200,7 +203,7 @@ class DomainLogicTest {
             val callIdx = sentCalls.size
             sentCalls += SentCall(platform, chatId, formattedText, media.map { it.localPath })
             if (failOnCallIndex != null && callIdx == failOnCallIndex) {
-                return Result.failure(RuntimeException("simulated network error"))
+                return Result.failure(RuntimeException(failMessage))
             }
             return Result.success(Unit)
         }
@@ -343,5 +346,137 @@ class DomainLogicTest {
         assertEquals(1, lastProgress?.failedCount)
         assertEquals(SendItemStatus.FAILED, lastProgress?.items?.get(0)?.status)
         assertEquals(SendItemStatus.SENT, lastProgress?.items?.get(1)?.status)
+    }
+
+    @Test
+    fun sendQueueRunnerReusesUploadedMediaAcrossSubsequentBatchesWhilePostRemainsOpen() = runBlocking {
+        val bridge = FakeBridge()
+        val cache = PostMediaUploadCache()
+        val blocks = listOf(
+            PostBlock.Text("b1", "Пост"),
+            PostBlock.Media(
+                "b2",
+                listOf(
+                    MediaAttachment("/p/1.jpg", "1.jpg", isVideo = false),
+                    MediaAttachment("/p/2.mp4", "2.mp4", isVideo = true),
+                ),
+            ),
+        )
+
+        // Batch 1: send to Telegram + WhatsApp
+        SendQueueRunner.run(
+            targets = listOf(
+                target("r1", "Группа 1 TG", MessengerPlatform.TELEGRAM, "tg-1"),
+                target("r2", "Группа 1 WA", MessengerPlatform.WHATSAPP, "wa-1"),
+            ),
+            blocks = blocks,
+            bridge = bridge,
+            repository = null,
+            onProgress = {},
+            uploadedMediaCache = cache,
+            blockDelayMs = { 0L },
+            targetDelayMs = { 0L },
+        )
+        assertEquals(4, bridge.uploadCalls.size)
+
+        // Batch 2: send same open post to another group on Telegram + WhatsApp -> zero new uploads
+        val batch2Progress = mutableListOf<SendBatchProgress>()
+        SendQueueRunner.run(
+            targets = listOf(
+                target("r3", "Группа 2 TG", MessengerPlatform.TELEGRAM, "tg-2"),
+                target("r4", "Группа 2 WA", MessengerPlatform.WHATSAPP, "wa-2"),
+            ),
+            blocks = blocks,
+            bridge = bridge,
+            repository = null,
+            onProgress = { batch2Progress += it },
+            uploadedMediaCache = cache,
+            blockDelayMs = { 0L },
+            targetDelayMs = { 0L },
+        )
+        assertEquals(4, bridge.uploadCalls.size)
+        assertTrue(batch2Progress.none { it.stage == SendBatchStage.UPLOADING_MEDIA })
+        assertEquals(2, batch2Progress.last().sentCount)
+
+        // Batch 3: add one new file and include MAX -> uploads only new file for TG, and all 3 files for MAX
+        val updatedBlocks = listOf(
+            PostBlock.Text("b1", "Пост"),
+            PostBlock.Media(
+                "b2",
+                listOf(
+                    MediaAttachment("/p/1.jpg", "1.jpg", isVideo = false),
+                    MediaAttachment("/p/2.mp4", "2.mp4", isVideo = true),
+                    MediaAttachment("/p/3.jpg", "3.jpg", isVideo = false),
+                ),
+            ),
+        )
+        SendQueueRunner.run(
+            targets = listOf(
+                target("r5", "Группа 3 TG", MessengerPlatform.TELEGRAM, "tg-3"),
+                target("r6", "Группа 3 MAX", MessengerPlatform.MAX, "max-3"),
+            ),
+            blocks = updatedBlocks,
+            bridge = bridge,
+            repository = null,
+            onProgress = {},
+            uploadedMediaCache = cache,
+            blockDelayMs = { 0L },
+            targetDelayMs = { 0L },
+        )
+        assertEquals(
+            listOf(
+                MessengerPlatform.TELEGRAM to listOf("/p/3.jpg"),
+                MessengerPlatform.MAX to listOf("/p/1.jpg"),
+                MessengerPlatform.MAX to listOf("/p/2.mp4"),
+                MessengerPlatform.MAX to listOf("/p/3.jpg"),
+            ),
+            bridge.uploadCalls.drop(4),
+        )
+
+        // Retaining only /p/1.jpg evicts /p/2.mp4 and /p/3.jpg; clearing MAX invalidates only MAX
+        cache.retainPaths(setOf("/p/1.jpg"))
+        cache.clearPlatform(MessengerPlatform.MAX)
+        assertTrue(cache.get(MessengerPlatform.TELEGRAM, "/p/1.jpg") != null)
+        assertEquals(null, cache.get(MessengerPlatform.TELEGRAM, "/p/2.mp4"))
+        assertEquals(null, cache.get(MessengerPlatform.MAX, "/p/1.jpg"))
+    }
+
+    @Test
+    fun sendQueueRunnerReuploadsWhenCachedHandleIsStale() = runBlocking {
+        // Call index 0 is the first sendPost using the pre-cached stale handle -> fails with "handle not found"
+        // Runner should re-upload and retry sendPost (call index 1) -> succeeds
+        val bridge = FakeBridge(
+            failOnCallIndex = 0,
+            failMessage = "uploaded Telegram media handle not found: old-handle",
+        )
+        val cache = PostMediaUploadCache().apply {
+            put(
+                MessengerPlatform.TELEGRAM,
+                "/p/1.jpg",
+                UploadedMedia("/p/1.jpg", "old-handle", "image/jpeg", false),
+            )
+        }
+        val blocks = listOf(
+            PostBlock.Media("b1", listOf(MediaAttachment("/p/1.jpg", "1.jpg", isVideo = false))),
+        )
+
+        var lastProgress: SendBatchProgress? = null
+        SendQueueRunner.run(
+            targets = listOf(target("r1", "Группа TG", MessengerPlatform.TELEGRAM, "tg-1")),
+            blocks = blocks,
+            bridge = bridge,
+            repository = null,
+            onProgress = { lastProgress = it },
+            uploadedMediaCache = cache,
+            blockDelayMs = { 0L },
+            targetDelayMs = { 0L },
+        )
+
+        assertEquals(1, bridge.uploadCalls.size)
+        assertEquals(MessengerPlatform.TELEGRAM to listOf("/p/1.jpg"), bridge.uploadCalls.first())
+        assertEquals(2, bridge.sentCalls.size)
+        assertEquals(1, lastProgress?.sentCount)
+        assertEquals(0, lastProgress?.failedCount)
+        assertTrue(cache.get(MessengerPlatform.TELEGRAM, "/p/1.jpg")?.handle != "old-handle")
     }
 }

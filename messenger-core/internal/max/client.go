@@ -686,6 +686,7 @@ func (c *Connector) Logout(_ context.Context) error {
 	c.sess = savedSession{}
 	c.verifyToken = ""
 	c.cachedChats = nil
+	c.uploads = make(map[string]uploadedAttach)
 	c.mu.Unlock()
 	_ = os.Remove(c.sessionPath())
 	return nil

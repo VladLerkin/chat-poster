@@ -233,6 +233,7 @@ func (c *Connector) Logout(ctx context.Context) error {
 	c.status = "DISCONNECTED"
 	c.userLabel = ""
 	c.phoneCodeHash = ""
+	c.uploads = make(map[string]cachedMedia)
 	c.mu.Unlock()
 
 	if cli != nil {

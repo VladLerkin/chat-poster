@@ -326,6 +326,7 @@ func (c *Connector) Logout(ctx context.Context) error {
 	c.qrPngBase64 = ""
 	c.userLabel = ""
 	c.client = nil
+	c.uploads = make(map[string]uploadedEntry)
 	c.mu.Unlock()
 	_ = os.Remove(filepath.Join(c.dataDir, "whatsapp.db"))
 	return nil

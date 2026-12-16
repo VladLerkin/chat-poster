@@ -42,8 +42,56 @@ data class SendBatchProgress(
 }
 
 /**
+ * In-memory cache of already uploaded media handles for the currently open post,
+ * keyed by platform and attachment localPath. Allows sending the same open post to
+ * additional groups/recipients without re-uploading already uploaded media files.
+ */
+class PostMediaUploadCache {
+    private val byPlatform = mutableMapOf<MessengerPlatform, MutableMap<String, UploadedMedia>>()
+
+    fun get(platform: MessengerPlatform, localPath: String): UploadedMedia? =
+        byPlatform[platform]?.get(localPath)
+
+    fun put(platform: MessengerPlatform, localPath: String, uploaded: UploadedMedia) {
+        val map = byPlatform.getOrPut(platform) { LinkedHashMap() }
+        if (uploaded.localPath.isNotBlank()) {
+            map[uploaded.localPath] = uploaded
+        }
+        map[localPath] = uploaded
+    }
+
+    fun remove(platform: MessengerPlatform, localPath: String) {
+        byPlatform[platform]?.remove(localPath)
+    }
+
+    fun clearPlatform(platform: MessengerPlatform) {
+        byPlatform.remove(platform)
+    }
+
+    fun retainPaths(activePaths: Set<String>) {
+        if (activePaths.isEmpty()) {
+            byPlatform.clear()
+            return
+        }
+        val iterator = byPlatform.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            entry.value.keys.retainAll(activePaths)
+            if (entry.value.isEmpty()) {
+                iterator.remove()
+            }
+        }
+    }
+
+    fun clear() {
+        byPlatform.clear()
+    }
+}
+
+/**
  * Executes a broadcast batch of ordered [PostBlock]s:
- * 1. Uploads all unique media across all blocks ONCE per platform involved in the batch.
+ * 1. Uploads all unique media across all blocks ONCE per platform involved in the batch,
+ *    reusing already uploaded handles from [uploadedMediaCache] while the post remains open.
  * 2. Converts Markdown per platform for each text block.
  * 3. Sends blocks sequentially in exact order to each target (with a short pause between
  *    blocks to preserve server-side ordering, and a 2-4s anti-spam pause between targets).
@@ -51,12 +99,18 @@ data class SendBatchProgress(
  */
 object SendQueueRunner {
 
+    private fun isStaleMediaHandleError(message: String): Boolean =
+        message.contains("media handle not found", ignoreCase = true) ||
+            message.contains("FILE_REFERENCE_EXPIRED", ignoreCase = true) ||
+            message.contains("FILE_REFERENCE_INVALID", ignoreCase = true)
+
     suspend fun run(
         targets: List<DeliveryTarget>,
         blocks: List<PostBlock>,
         bridge: MessengerBridge,
         repository: ChatPosterRepository?,
         onProgress: (SendBatchProgress) -> Unit,
+        uploadedMediaCache: PostMediaUploadCache = PostMediaUploadCache(),
         blockDelayMs: () -> Long = { 600L },
         targetDelayMs: () -> Long = { Random.nextLong(2000L, 4000L) },
     ) {
@@ -68,7 +122,10 @@ object SendQueueRunner {
         val platformsInvolved = targets.map { it.platform }.distinct()
 
         val uniqueAttachments = sendableBlocks.allAttachments()
-        val totalUploadFiles = uniqueAttachments.size * platformsInvolved.size
+        val missingByPlatform = platformsInvolved.associateWith { platform ->
+            uniqueAttachments.filter { att -> uploadedMediaCache.get(platform, att.localPath) == null }
+        }
+        val totalUploadFiles = missingByPlatform.values.sumOf { it.size }
         var uploadedFilesCount = 0
 
         fun emit(
@@ -93,20 +150,30 @@ object SendQueueRunner {
             )
         }
 
-        // Step 1: Upload all unique media across all blocks ONCE per platform (one file at a time for live progress)
-        val uploadedByPlatform = mutableMapOf<MessengerPlatform, Map<String, UploadedMedia>>()
+        // Step 1: Upload only missing unique media across all blocks ONCE per platform (reusing cache)
+        val uploadedByPlatform = mutableMapOf<MessengerPlatform, MutableMap<String, UploadedMedia>>()
+        val freshlyUploadedPathsByPlatform = mutableMapOf<MessengerPlatform, MutableSet<String>>()
         val uploadErrorsByPlatform = mutableMapOf<MessengerPlatform, String>()
 
         if (uniqueAttachments.isNotEmpty()) {
             for (platform in platformsInvolved) {
                 val byPath = LinkedHashMap<String, UploadedMedia>(uniqueAttachments.size)
+                val freshlyUploaded = mutableSetOf<String>()
+                for (attachment in uniqueAttachments) {
+                    val cached = uploadedMediaCache.get(platform, attachment.localPath)
+                    if (cached != null) {
+                        byPath[attachment.localPath] = cached
+                    }
+                }
+
+                val missingAttachments = missingByPlatform[platform].orEmpty()
                 var platformFailed = false
-                for ((idx, attachment) in uniqueAttachments.withIndex()) {
+                for ((idx, attachment) in missingAttachments.withIndex()) {
                     emit(
                         phase = AppLocalization.strings.sendUploadingMediaFile(
                             platform.label,
                             idx + 1,
-                            uniqueAttachments.size,
+                            missingAttachments.size,
                             attachment.fileName,
                         ),
                         running = true,
@@ -125,6 +192,8 @@ object SendQueueRunner {
                                 byPath[uploaded.localPath] = uploaded
                             }
                             byPath.putIfAbsent(attachment.localPath, uploaded)
+                            uploadedMediaCache.put(platform, attachment.localPath, uploaded)
+                            freshlyUploaded += attachment.localPath
                             uploadedFilesCount++
                         }
                     }.onFailure {
@@ -133,12 +202,13 @@ object SendQueueRunner {
                     }
                     if (platformFailed) {
                         // Advance counter past skipped files for this platform so totals stay consistent
-                        uploadedFilesCount += (uniqueAttachments.size - idx)
+                        uploadedFilesCount += (missingAttachments.size - idx)
                         break
                     }
                 }
                 if (!platformFailed) {
                     uploadedByPlatform[platform] = byPath
+                    freshlyUploadedPathsByPlatform[platform] = freshlyUploaded
                 }
             }
         }
@@ -178,7 +248,8 @@ object SendQueueRunner {
             }
 
             states[i] = item.copy(status = SendItemStatus.SENDING)
-            val platformMediaMap = uploadedByPlatform[platform].orEmpty()
+            val platformMediaMap = uploadedByPlatform.getOrPut(platform) { LinkedHashMap() }
+            val freshlyUploadedPaths = freshlyUploadedPathsByPlatform.getOrPut(platform) { mutableSetOf() }
             val platformTextMap = formattedTextByPlatformAndBlockId[platform].orEmpty()
 
             var failedError: String? = null
@@ -221,12 +292,61 @@ object SendQueueRunner {
                         if (blockMedia.size != block.attachments.size) {
                             Result.failure(IllegalStateException("Missing uploaded media handle for block ${blockIdx + 1}"))
                         } else {
-                            bridge.sendPost(
+                            val firstTry = bridge.sendPost(
                                 platform = platform,
                                 chatId = chatId,
                                 formattedText = "",
                                 media = blockMedia,
                             )
+                            val firstErrMsg = firstTry.exceptionOrNull()?.message.orEmpty()
+                            val usedCachedHandle = block.attachments.any { it.localPath !in freshlyUploadedPaths }
+                            if (firstTry.isFailure && usedCachedHandle && isStaleMediaHandleError(firstErrMsg)) {
+                                // Cached handle expired or was cleared on the engine side — re-upload once and retry
+                                val uniqueBlockAttachments = block.attachments.distinctBy { it.localPath }
+                                var reuploadError: Throwable? = null
+                                for ((reIdx, att) in uniqueBlockAttachments.withIndex()) {
+                                    emit(
+                                        phase = AppLocalization.strings.sendUploadingMediaFile(
+                                            platform.label,
+                                            reIdx + 1,
+                                            uniqueBlockAttachments.size,
+                                            att.fileName,
+                                        ),
+                                        running = true,
+                                        stage = SendBatchStage.UPLOADING_MEDIA,
+                                        uploadPlatform = platform,
+                                        uploadFileName = att.fileName,
+                                    )
+                                    val reRes = bridge.uploadMedia(platform, listOf(att.localPath))
+                                    val uploaded = reRes.getOrNull()?.firstOrNull()
+                                    if (reRes.isFailure || uploaded == null) {
+                                        uploadedMediaCache.remove(platform, att.localPath)
+                                        reuploadError = reRes.exceptionOrNull()
+                                            ?: IllegalStateException("Empty upload response for ${att.fileName}")
+                                        break
+                                    }
+                                    if (uploaded.localPath.isNotBlank()) {
+                                        platformMediaMap[uploaded.localPath] = uploaded
+                                    }
+                                    platformMediaMap[att.localPath] = uploaded
+                                    uploadedMediaCache.put(platform, att.localPath, uploaded)
+                                    freshlyUploadedPaths += att.localPath
+                                }
+                                if (reuploadError != null) {
+                                    Result.failure(reuploadError)
+                                } else {
+                                    emit(stepLabel, true, SendBatchStage.SENDING_MESSAGES)
+                                    val refreshedMedia = block.attachments.mapNotNull { platformMediaMap[it.localPath] }
+                                    bridge.sendPost(
+                                        platform = platform,
+                                        chatId = chatId,
+                                        formattedText = "",
+                                        media = refreshedMedia,
+                                    )
+                                }
+                            } else {
+                                firstTry
+                            }
                         }
                     }
                 }

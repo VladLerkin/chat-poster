@@ -109,6 +109,7 @@ import com.chatposter.domain.MessengerPlatform
 import com.chatposter.domain.PostBlock
 import com.chatposter.domain.PreferenceProfile
 import com.chatposter.domain.Recipient
+import com.chatposter.domain.PostMediaUploadCache
 import com.chatposter.domain.SendBatchProgress
 import com.chatposter.domain.SendBatchStage
 import com.chatposter.domain.SendItemStatus
@@ -192,6 +193,10 @@ fun ChatPosterApp(
     var preselectedGroupIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var postBlocks by remember {
         mutableStateOf<List<PostBlock>>(listOf(PostBlock.Text(id = ChatPosterRepository.newId())))
+    }
+    val uploadedMediaCache = remember { PostMediaUploadCache() }
+    LaunchedEffect(postBlocks) {
+        uploadedMediaCache.retainPaths(postBlocks.allAttachments().map { it.localPath }.toSet())
     }
     var groups by remember { mutableStateOf<List<AudienceGroup>>(emptyList()) }
     var profiles by remember { mutableStateOf<List<PreferenceProfile>>(emptyList()) }
@@ -390,6 +395,7 @@ fun ChatPosterApp(
                         onSelectedGroupIdsChange = { preselectedGroupIds = it },
                         blocks = postBlocks,
                         onBlocksChange = { postBlocks = it },
+                        uploadedMediaCache = uploadedMediaCache,
                         bridge = bridge,
                         repository = repository,
                         onPickMedia = onPickMedia,
@@ -473,6 +479,7 @@ fun ChatPosterApp(
                         onSelectLanguage = { selectLanguage(it) },
                         preferTelegramForPlus7 = preferTelegramForPlus7,
                         onPreferTelegramForPlus7Change = { setPreferTelegramForPlus7(it) },
+                        onPlatformLoggedOut = { uploadedMediaCache.clearPlatform(it) },
                     )
                 }
             }
@@ -628,6 +635,7 @@ private fun ComposerScreen(
     onSelectedGroupIdsChange: (Set<String>) -> Unit,
     blocks: List<PostBlock>,
     onBlocksChange: (List<PostBlock>) -> Unit,
+    uploadedMediaCache: PostMediaUploadCache,
     bridge: MessengerBridge,
     repository: ChatPosterRepository,
     onPickMedia: () -> List<MediaAttachment>,
@@ -1209,6 +1217,7 @@ private fun ComposerScreen(
                                             bridge = bridge,
                                             repository = repository,
                                             onProgress = { sendProgress = it },
+                                            uploadedMediaCache = uploadedMediaCache,
                                         )
                                     }
                                 },
@@ -1327,6 +1336,7 @@ private fun ComposerScreen(
                             bridge = bridge,
                             repository = repository,
                             onProgress = { sendProgress = it },
+                            uploadedMediaCache = uploadedMediaCache,
                         )
                     }
                 }) {
@@ -2479,6 +2489,7 @@ private fun ConnectionsScreen(
     onSelectLanguage: (AppLanguage) -> Unit = {},
     preferTelegramForPlus7: Boolean = true,
     onPreferTelegramForPlus7Change: (Boolean) -> Unit = {},
+    onPlatformLoggedOut: (MessengerPlatform) -> Unit = {},
 ) {
     val s = LocalStrings.current
     val scope = rememberCoroutineScope()
@@ -2696,7 +2707,12 @@ private fun ConnectionsScreen(
                     OutlinedButton(onClick = {
                         scope.launch {
                             bridge.logout(MessengerPlatform.WHATSAPP)
-                                .onSuccess { waIsError = false; waFeedback = s.waDisconnected; refresh() }
+                                .onSuccess {
+                                    onPlatformLoggedOut(MessengerPlatform.WHATSAPP)
+                                    waIsError = false
+                                    waFeedback = s.waDisconnected
+                                    refresh()
+                                }
                                 .onFailure { waIsError = true; waFeedback = s.errorPrefix(it.message.orEmpty()) }
                         }
                     }) {
@@ -2843,7 +2859,11 @@ private fun ConnectionsScreen(
                     OutlinedButton(onClick = {
                         scope.launch {
                             bridge.logout(MessengerPlatform.TELEGRAM)
-                                .onSuccess { infoText = s.tgDisconnected; refresh() }
+                                .onSuccess {
+                                    onPlatformLoggedOut(MessengerPlatform.TELEGRAM)
+                                    infoText = s.tgDisconnected
+                                    refresh()
+                                }
                                 .onFailure { errorText = it.message }
                         }
                     }) {
@@ -2953,7 +2973,12 @@ private fun ConnectionsScreen(
                     OutlinedButton(onClick = {
                         scope.launch {
                             bridge.logout(MessengerPlatform.MAX)
-                                .onSuccess { maxIsError = false; maxFeedback = s.maxDisconnected; refresh() }
+                                .onSuccess {
+                                    onPlatformLoggedOut(MessengerPlatform.MAX)
+                                    maxIsError = false
+                                    maxFeedback = s.maxDisconnected
+                                    refresh()
+                                }
                                 .onFailure { maxIsError = true; maxFeedback = s.maxErrorPrefix(it.message.orEmpty()) }
                         }
                     }) {
