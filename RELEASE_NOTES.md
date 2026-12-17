@@ -4,7 +4,11 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (December 2026)
 
-**v1.0.20** (2026-12-16) — Current release
+**v1.0.21** (2026-12-17) — Current release
+
+* **Dependency Updates:** Upgraded Go WhatsApp client `go.mau.fi/whatsmeow` (`v0.0.0-20261209130540-c9d56b97bb4c` → `v0.0.0-20261216173742-6986d8707c02`) and its transitive Go dependencies (`go.mau.fi/util` `v0.12.0`, `golang.org/x/crypto` `v0.62.0`, `golang.org/x/net` `v0.65.0`, `golang.org/x/sys` `v0.51.0`, `golang.org/x/text` `v0.45.0`, `golang.org/x/mod` `v0.44.0`, `golang.org/x/tools` `v0.54.0`, `golang.org/x/exp`, `github.com/petermattis/goid`) in `messenger-core/go.mod`.
+
+**v1.0.20** (2026-12-16)
 
 * **Reuse Uploaded Media While Post Remains Open:** Added `PostMediaUploadCache` in `SendQueueRunner` and `ChatPosterApp` so media attachments already uploaded to Telegram, WhatsApp, or MAX are reused when sending the same open post to additional groups/recipients or retrying failed items. Newly added files or newly targeted platforms are uploaded incrementally, removed attachments are pruned automatically, stale/expired handles trigger a one-time re-upload fallback, and platform logout clears cached handles in both Kotlin and Go connectors.
 * **CI & Release Reliability:** Added `.github/gradle/00-maven-central-mirror.init.gradle` to `.github/workflows/ci.yml` and `.github/workflows/release.yml` to route Maven Central downloads through Google's public mirror first with Maven Central as fallback, preventing GitHub Actions shared-IP transient resolution failures.
