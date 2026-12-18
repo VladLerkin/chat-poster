@@ -101,6 +101,23 @@ class ChatPosterRepository(
         return group
     }
 
+    fun renameAudienceGroup(groupId: String, newName: String): AudienceGroup? {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return null
+        val existing = getAudienceGroups().firstOrNull { it.id == groupId } ?: return null
+        val now = nowMillis()
+        val updated = existing.copy(
+            name = trimmed,
+            updatedAt = now,
+        )
+        queries.renameAudienceGroup(
+            name = updated.name,
+            updated_at = updated.updatedAt,
+            id = updated.id,
+        )
+        return updated
+    }
+
     fun deleteAudienceGroup(groupId: String) {
         val now = nowMillis()
         queries.softDeleteAudienceGroup(deleted_at = now, updated_at = now, id = groupId)

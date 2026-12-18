@@ -4,7 +4,13 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (December 2026)
 
-**v1.0.21** (2026-12-17) — Current release
+**v1.0.22** (2026-12-18) — Current release
+
+* **Telegram Forum Topics & WhatsApp Communities Subgroups:** Added Telegram forum topic discovery (`MessagesGetForumTopics`) and topic-targeted delivery (`channel:<id>:<hash>:topic:<topic_id>` with `ReplyToMsgID` for non-General topics) in `messenger-core/internal/telegram/client.go`. Updated WhatsApp group import (`messenger-core/internal/whatsapp/client.go`) to skip non-sendable Community parent containers (`IsParent`) and label linked community subgroups with their parent Community name. Added a collapsible parent/subgroup tree picker in `GroupMembersPickerDialog` so individual topics or subgroups can be selected across broadcast groups.
+* **Broadcast Group Renaming:** Added in-place renaming for broadcast groups on the **Groups** tab (edit icon next to delete) using a safe `UPDATE` query (`renameAudienceGroup` in `ChatPoster.sq` / `ChatPosterRepository.kt`) that preserves all member links and propagates cleanly via UUID/LWW sync.
+* **Groups Tab Cleanup:** Removed the per-group **Check MAX** phone-lookup button from the **Groups** tab so MAX messaging relies strictly on imported existing MAX chats.
+
+**v1.0.21** (2026-12-17)
 
 * **Dependency Updates:** Upgraded Go WhatsApp client `go.mau.fi/whatsmeow` (`v0.0.0-20261209130540-c9d56b97bb4c` → `v0.0.0-20261216173742-6986d8707c02`) and its transitive Go dependencies (`go.mau.fi/util` `v0.12.0`, `golang.org/x/crypto` `v0.62.0`, `golang.org/x/net` `v0.65.0`, `golang.org/x/sys` `v0.51.0`, `golang.org/x/text` `v0.45.0`, `golang.org/x/mod` `v0.44.0`, `golang.org/x/tools` `v0.54.0`, `golang.org/x/exp`, `github.com/petermattis/goid`) in `messenger-core/go.mod`.
 

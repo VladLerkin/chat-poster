@@ -116,13 +116,12 @@ data class AppStrings(
     val createButton: String,
     val groupsEmptyHint: String,
     val groupHeaderSummary: (name: String, count: Int) -> String,
+    val renameGroupDescription: String,
+    val renameGroupDialogTitle: String,
+    val groupNameLabel: String,
     val deleteGroupDescription: String,
     val writePostButton: String,
     val membersButton: String,
-    val checkMaxButton: String,
-    val maxNoUncheckedPhones: (groupName: String) -> String,
-    val maxCheckingPhones: (count: Int) -> String,
-    val maxCheckResult: (found: Int, total: Int, updated: Int, rateLimited: Boolean) -> String,
     val groupEmptyMembersHint: String,
     val deleteGroupDialogTitle: (name: String) -> String,
     val deleteGroupDialogBody: String,
@@ -161,6 +160,9 @@ data class AppStrings(
     val searchByNameOrPhone: String,
     val foundCount: (found: Int, total: Int) -> String,
     val chatPrefix: String,
+    val topicsSummary: (selected: Int, total: Int) -> String,
+    val expandTopicsDescription: String,
+    val collapseTopicsDescription: String,
     val doneButton: String,
     val newContactDialogTitle: String,
     val editContactDialogTitle: String,
@@ -388,18 +390,12 @@ data class AppStrings(
             createButton = "Создать",
             groupsEmptyHint = "Создайте первую группу сверху, чтобы собрать в неё контакты для рассылки.",
             groupHeaderSummary = { name, count -> "«$name» · участников: $count" },
+            renameGroupDescription = "Переименовать группу",
+            renameGroupDialogTitle = "Переименовать группу",
+            groupNameLabel = "Название группы",
             deleteGroupDescription = "Удалить группу",
             writePostButton = "Написать пост",
             membersButton = "Участники",
-            checkMaxButton = "Проверить MAX",
-            maxNoUncheckedPhones = { name -> "В группе «$name» нет непроверенных номеров на +7 для MAX" },
-            maxCheckingPhones = { n -> "Проверяю $n номеров (+7) в MAX..." },
-            maxCheckResult = { found, total, updated, limited ->
-                buildString {
-                    append("MAX: найдено $found из $total (обновлено $updated)")
-                    if (limited) append(". MAX временно ограничил поиск по номерам — попробуйте позже.")
-                }
-            },
             groupEmptyMembersHint = "В группе пока пусто — нажмите «Участники», чтобы найти и добавить контакты.",
             deleteGroupDialogTitle = { name -> "Удалить группу «$name»?" },
             deleteGroupDialogBody = "Сами контакты останутся в базе, удалится только группа рассылки.",
@@ -436,6 +432,11 @@ data class AppStrings(
             searchByNameOrPhone = "Поиск по имени или телефону...",
             foundCount = { found, total -> "Найдено: $found из $total" },
             chatPrefix = "[Чат] ",
+            topicsSummary = { selected, total ->
+                if (selected > 0) "выбрано $selected из $total" else "подгрупп: $total"
+            },
+            expandTopicsDescription = "Развернуть подгруппы",
+            collapseTopicsDescription = "Свернуть подгруппы",
             doneButton = "Готово",
             newContactDialogTitle = "Новый контакт / чат",
             editContactDialogTitle = "Редактирование",
@@ -653,18 +654,12 @@ data class AppStrings(
             createButton = "Create",
             groupsEmptyHint = "Create your first group above to organize contacts for broadcasting.",
             groupHeaderSummary = { name, count -> "\"$name\" · members: $count" },
+            renameGroupDescription = "Rename group",
+            renameGroupDialogTitle = "Rename group",
+            groupNameLabel = "Group name",
             deleteGroupDescription = "Delete group",
             writePostButton = "Write post",
             membersButton = "Members",
-            checkMaxButton = "Check MAX",
-            maxNoUncheckedPhones = { name -> "No unchecked +7 numbers for MAX in group \"$name\"" },
-            maxCheckingPhones = { n -> "Checking $n numbers (+7) on MAX..." },
-            maxCheckResult = { found, total, updated, limited ->
-                buildString {
-                    append("MAX: found $found of $total (updated $updated)")
-                    if (limited) append(". MAX temporarily rate-limited phone lookups — try again later.")
-                }
-            },
             groupEmptyMembersHint = "This group is empty — tap \"Members\" to search and add contacts.",
             deleteGroupDialogTitle = { name -> "Delete group \"$name\"?" },
             deleteGroupDialogBody = "Contacts will remain in your directory; only the broadcast group will be deleted.",
@@ -701,6 +696,11 @@ data class AppStrings(
             searchByNameOrPhone = "Search by name or phone...",
             foundCount = { found, total -> "Found: $found of $total" },
             chatPrefix = "[Chat] ",
+            topicsSummary = { selected, total ->
+                if (selected > 0) "$selected of $total selected" else "$total subgroups"
+            },
+            expandTopicsDescription = "Expand subgroups",
+            collapseTopicsDescription = "Collapse subgroups",
             doneButton = "Done",
             newContactDialogTitle = "New contact / chat",
             editContactDialogTitle = "Edit contact",

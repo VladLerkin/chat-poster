@@ -81,6 +81,9 @@ upsertAudienceGroup:
 INSERT OR REPLACE INTO audience_groups(id, name, color_hex, updated_at, deleted_at)
 VALUES (?, ?, ?, ?, ?);
 
+renameAudienceGroup:
+UPDATE audience_groups SET name = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL;
+
 softDeleteAudienceGroup:
 UPDATE audience_groups SET deleted_at = ?, updated_at = ? WHERE id = ?;
 

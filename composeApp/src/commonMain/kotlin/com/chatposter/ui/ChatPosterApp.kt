@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -103,6 +104,7 @@ import com.chatposter.bridge.MessengerBridge
 import com.chatposter.db.ChatPosterRepository
 import com.chatposter.domain.AudienceGroup
 import com.chatposter.domain.DeliveryPlanner
+import com.chatposter.domain.GroupPickerEntry
 import com.chatposter.domain.MarkdownConverter
 import com.chatposter.domain.MediaAttachment
 import com.chatposter.domain.MessengerPlatform
@@ -113,6 +115,7 @@ import com.chatposter.domain.PostMediaUploadCache
 import com.chatposter.domain.SendBatchProgress
 import com.chatposter.domain.SendBatchStage
 import com.chatposter.domain.SendItemStatus
+import com.chatposter.domain.buildGroupPickerEntries
 import com.chatposter.domain.SendQueueRunner
 import com.chatposter.domain.allAttachments
 import com.chatposter.domain.nonEmptyBlocks
@@ -406,7 +409,6 @@ fun ChatPosterApp(
                         groups = groups,
                         recipients = recipients,
                         profiles = profiles,
-                        bridge = bridge,
                         repository = repository,
                         onDataChanged = { reloadData() },
                         preferTelegramForPlus7 = preferTelegramForPlus7,
@@ -416,6 +418,10 @@ fun ChatPosterApp(
                         },
                         onCreateGroup = { name ->
                             repository.createAudienceGroup(name)
+                            reloadData()
+                        },
+                        onRenameGroup = { groupId, newName ->
+                            repository.renameAudienceGroup(groupId, newName)
                             reloadData()
                         },
                         onDeleteGroup = { groupId ->
@@ -1569,12 +1575,12 @@ private fun GroupsScreen(
     groups: List<AudienceGroup>,
     recipients: List<Recipient>,
     profiles: List<PreferenceProfile>,
-    bridge: MessengerBridge,
     repository: ChatPosterRepository,
     onDataChanged: () -> Unit,
     preferTelegramForPlus7: Boolean,
     onComposeForGroup: (String) -> Unit,
     onCreateGroup: (String) -> Unit,
+    onRenameGroup: (groupId: String, newName: String) -> Unit,
     onDeleteGroup: (String) -> Unit,
     onSaveRecipient: (
         id: String?,
@@ -1588,13 +1594,12 @@ private fun GroupsScreen(
     ) -> Unit,
 ) {
     val s = LocalStrings.current
-    val scope = rememberCoroutineScope()
     var newGroupName by remember { mutableStateOf("") }
     var selectedGroupId by remember { mutableStateOf<String?>(groups.firstOrNull()?.id) }
     var editingRecipient by remember { mutableStateOf<Recipient?>(null) }
     var manageMembersGroup by remember { mutableStateOf<AudienceGroup?>(null) }
+    var groupPendingRename by remember { mutableStateOf<AudienceGroup?>(null) }
     var groupPendingDelete by remember { mutableStateOf<AudienceGroup?>(null) }
-    var groupNotice by remember { mutableStateOf<String?>(null) }
 
     val profilesById = remember(profiles) { profiles.associateBy { it.id } }
     val groupsById = remember(groups) { groups.associateBy { it.id } }
@@ -1668,10 +1673,7 @@ private fun GroupsScreen(
                     val count = memberCountByGroup[group.id] ?: 0
                     FilterChip(
                         selected = selectedGroupId == group.id,
-                        onClick = {
-                            selectedGroupId = group.id
-                            groupNotice = null
-                        },
+                        onClick = { selectedGroupId = group.id },
                         label = { Text("${group.name} ($count)") },
                     )
                 }
@@ -1701,8 +1703,13 @@ private fun GroupsScreen(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
-                            IconButton(onClick = { groupPendingDelete = grp }) {
-                                Icon(Icons.Default.Delete, contentDescription = s.deleteGroupDescription)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { groupPendingRename = grp }) {
+                                    Icon(Icons.Default.Edit, contentDescription = s.renameGroupDescription)
+                                }
+                                IconButton(onClick = { groupPendingDelete = grp }) {
+                                    Icon(Icons.Default.Delete, contentDescription = s.deleteGroupDescription)
+                                }
                             }
                         }
                         FlowRow(
@@ -1720,38 +1727,8 @@ private fun GroupsScreen(
                                 Spacer(Modifier.width(6.dp))
                                 Text(s.membersButton, maxLines = 1)
                             }
-                            OutlinedButton(onClick = {
-                                scope.launch {
-                                    val ruPhones = groupMembers
-                                        .filter { it.isEligibleForMaxLookup() && it.channels[MessengerPlatform.MAX]?.isAvailable != true }
-                                        .mapNotNull { it.phoneE164?.trim() }
-                                        .distinct()
-                                    if (ruPhones.isEmpty()) {
-                                        groupNotice = s.maxNoUncheckedPhones(grp.name)
-                                        return@launch
-                                    }
-                                    groupNotice = s.maxCheckingPhones(ruPhones.size)
-                                    bridge.checkPhones(MessengerPlatform.MAX, ruPhones)
-                                        .onSuccess { results ->
-                                            val updated = repository.applyPhoneCheckResults(MessengerPlatform.MAX, results)
-                                            val found = results.count { it.available }
-                                            val limited = results.any { it.reason == "rate_limited" }
-                                            onDataChanged()
-                                            groupNotice = s.maxCheckResult(found, ruPhones.size, updated, limited)
-                                        }
-                                        .onFailure { groupNotice = "MAX: ${it.message}" }
-                                }
-                            }) {
-                                Icon(Icons.Default.PhoneAndroid, contentDescription = null)
-                                Spacer(Modifier.width(4.dp))
-                                Text(s.checkMaxButton, maxLines = 1)
-                            }
                         }
                     }
-                }
-
-                groupNotice?.let { notice ->
-                    Text(notice, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 }
 
                 if (groupMembers.isEmpty()) {
@@ -1801,6 +1778,39 @@ private fun GroupsScreen(
                 onDataChanged()
             },
             onDismiss = { manageMembersGroup = null },
+        )
+    }
+
+    groupPendingRename?.let { grp ->
+        var draftName by remember(grp.id) { mutableStateOf(grp.name) }
+        AlertDialog(
+            onDismissRequest = { groupPendingRename = null },
+            title = { Text(s.renameGroupDialogTitle) },
+            text = {
+                OutlinedTextField(
+                    value = draftName,
+                    onValueChange = { draftName = it },
+                    label = { Text(s.groupNameLabel) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = draftName.trim().isNotEmpty(),
+                    onClick = {
+                        onRenameGroup(grp.id, draftName.trim())
+                        groupPendingRename = null
+                    },
+                ) {
+                    Text(s.saveButton)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { groupPendingRename = null }) {
+                    Text(s.cancel)
+                }
+            },
         )
     }
 
@@ -2184,19 +2194,31 @@ private fun GroupMembersPickerDialog(
     val s = LocalStrings.current
     var query by remember { mutableStateOf("") }
 
-    val visibleRecipients = remember(allRecipients, query, group.id) {
-        val q = query.trim().lowercase()
-        val matched = if (q.isEmpty()) {
-            allRecipients
-        } else {
-            allRecipients.filter { r ->
-                r.name.lowercase().contains(q) ||
-                    (r.phoneE164?.lowercase()?.contains(q) == true) ||
-                    r.channels.values.any { it.displayHandle.lowercase().contains(q) }
+    val pickerEntries = remember(allRecipients, query, group.id) {
+        buildGroupPickerEntries(
+            recipients = allRecipients,
+            groupId = group.id,
+            query = query,
+        )
+    }
+
+    var expandedParents by remember(group.id) {
+        mutableStateOf(
+            pickerEntries
+                .filterIsInstance<GroupPickerEntry.TopicGroup>()
+                .filter { it.selectedCount > 0 }
+                .map { it.parentKey }
+                .toSet()
+        )
+    }
+
+    val matchedCount = remember(pickerEntries) {
+        pickerEntries.sumOf { entry ->
+            when (entry) {
+                is GroupPickerEntry.Single -> 1
+                is GroupPickerEntry.TopicGroup -> entry.topics.size
             }
         }
-        // Show current members first so it's easy to review who's already in the group
-        matched.sortedByDescending { group.id in it.groupIds }
     }
 
     val selectedCount = remember(allRecipients, group.id) {
@@ -2229,7 +2251,7 @@ private fun GroupMembersPickerDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
-                    s.foundCount(visibleRecipients.size, allRecipients.size),
+                    s.foundCount(matchedCount, allRecipients.size),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -2237,29 +2259,129 @@ private fun GroupMembersPickerDialog(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    items(visibleRecipients, key = { it.id }) { recipient ->
-                        val isMember = group.id in recipient.groupIds
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(
-                                checked = isMember,
-                                onCheckedChange = { checked -> onToggleMember(recipient.id, checked) },
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                val prefix = if (recipient.isGroup) s.chatPrefix else ""
-                                Text(
-                                    text = "$prefix${recipient.name}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = if (isMember) FontWeight.SemiBold else FontWeight.Normal,
-                                )
-                                recipient.phoneE164?.let { phone ->
-                                    Text(
-                                        text = phone,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    items(
+                        items = pickerEntries,
+                        key = { entry ->
+                            when (entry) {
+                                is GroupPickerEntry.Single -> "single:${entry.recipient.id}"
+                                is GroupPickerEntry.TopicGroup -> "topicGroup:${entry.parentKey}"
+                            }
+                        },
+                    ) { entry ->
+                        when (entry) {
+                            is GroupPickerEntry.Single -> {
+                                val recipient = entry.recipient
+                                val isMember = entry.sortSelected
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { onToggleMember(recipient.id, !isMember) }
+                                        .padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Checkbox(
+                                        checked = isMember,
+                                        onCheckedChange = { checked -> onToggleMember(recipient.id, checked) },
                                     )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        val prefix = if (recipient.isGroup) s.chatPrefix else ""
+                                        Text(
+                                            text = "$prefix${recipient.name}",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (isMember) FontWeight.SemiBold else FontWeight.Normal,
+                                        )
+                                        recipient.phoneE164?.let { phone ->
+                                            Text(
+                                                text = phone,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            is GroupPickerEntry.TopicGroup -> {
+                                val isExpanded = query.isNotBlank() || entry.parentKey in expandedParents
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                expandedParents = if (entry.parentKey in expandedParents) {
+                                                    expandedParents - entry.parentKey
+                                                } else {
+                                                    expandedParents + entry.parentKey
+                                                }
+                                            }
+                                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isExpanded) {
+                                                Icons.Default.KeyboardArrowDown
+                                            } else {
+                                                Icons.AutoMirrored.Filled.KeyboardArrowRight
+                                            },
+                                            contentDescription = if (isExpanded) {
+                                                s.collapseTopicsDescription
+                                            } else {
+                                                s.expandTopicsDescription
+                                            },
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "${s.chatPrefix}${entry.parentTitle}",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = if (entry.selectedCount > 0) FontWeight.SemiBold else FontWeight.Medium,
+                                            )
+                                            Text(
+                                                text = "${entry.platform.shortLabel} · ${s.topicsSummary(entry.selectedCount, entry.topics.size)}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = if (entry.selectedCount > 0) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                            )
+                                        }
+                                    }
+                                    if (isExpanded) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 24.dp),
+                                        ) {
+                                            entry.topics.forEach { topic ->
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .clickable { onToggleMember(topic.recipient.id, !topic.isMember) }
+                                                        .padding(vertical = 1.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Checkbox(
+                                                        checked = topic.isMember,
+                                                        onCheckedChange = { checked ->
+                                                            onToggleMember(topic.recipient.id, checked)
+                                                        },
+                                                    )
+                                                    Text(
+                                                        text = "# ${topic.topicTitle}",
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = if (topic.isMember) FontWeight.SemiBold else FontWeight.Normal,
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

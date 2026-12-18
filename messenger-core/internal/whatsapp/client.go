@@ -378,18 +378,7 @@ func (c *Connector) GetChats(ctx context.Context) ([]protocol.RemoteChat, error)
 
 	// 1. Joined WhatsApp groups
 	if groups, err := cli.GetJoinedGroups(ctx); err == nil {
-		for _, g := range groups {
-			name := g.Name
-			if name == "" {
-				name = g.JID.User
-			}
-			result = append(result, protocol.RemoteChat{
-				Platform: protocol.PlatformWhatsApp,
-				ChatID:   g.JID.String(),
-				Name:     name,
-				IsGroup:  true,
-			})
-		}
+		result = append(result, mapJoinedGroups(groups)...)
 	}
 
 	// 2. Contacts known to WhatsApp store
@@ -421,6 +410,49 @@ func (c *Connector) GetChats(ctx context.Context) ([]protocol.RemoteChat, error)
 	}
 
 	return result, nil
+}
+
+func mapJoinedGroups(groups []*types.GroupInfo) []protocol.RemoteChat {
+	parentNames := make(map[string]string)
+	for _, g := range groups {
+		if g == nil {
+			continue
+		}
+		if g.IsParent {
+			if name := strings.TrimSpace(g.Name); name != "" {
+				parentNames[g.JID.String()] = name
+			}
+		}
+	}
+
+	out := make([]protocol.RemoteChat, 0, len(groups))
+	for _, g := range groups {
+		if g == nil || g.IsParent {
+			// Community parent containers are not sendable chats; only their linked subgroups are.
+			continue
+		}
+		name := strings.TrimSpace(g.Name)
+		if name == "" {
+			name = g.JID.User
+		}
+		displayHandle := ""
+		if !g.LinkedParentJID.IsEmpty() {
+			if parentName, ok := parentNames[g.LinkedParentJID.String()]; ok && parentName != "" {
+				displayHandle = parentName
+				if !strings.EqualFold(parentName, name) {
+					name = fmt.Sprintf("%s / %s", parentName, name)
+				}
+			}
+		}
+		out = append(out, protocol.RemoteChat{
+			Platform:      protocol.PlatformWhatsApp,
+			ChatID:        g.JID.String(),
+			Name:          name,
+			DisplayHandle: displayHandle,
+			IsGroup:       true,
+		})
+	}
+	return out
 }
 
 func (c *Connector) CheckPhones(ctx context.Context, phones []string) ([]protocol.PhoneCheckResult, error) {

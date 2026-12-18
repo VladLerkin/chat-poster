@@ -311,6 +311,13 @@ func (c *Connector) GetChats(ctx context.Context) ([]protocol.RemoteChat, error)
 		})
 	}
 
+	type forumChannel struct {
+		channel *tg.Channel
+		peer    *tg.InputPeerChannel
+		baseID  string
+	}
+	var forumChannels []forumChannel
+
 	for _, chClass := range chats {
 		switch ch := chClass.(type) {
 		case *tg.Chat:
@@ -330,7 +337,16 @@ func (c *Connector) GetChats(ctx context.Context) ([]protocol.RemoteChat, error)
 				continue
 			}
 			chatID := fmt.Sprintf("channel:%d:%d", ch.ID, ch.AccessHash)
-			c.peers[chatID] = &tg.InputPeerChannel{ChannelID: ch.ID, AccessHash: ch.AccessHash}
+			peer := &tg.InputPeerChannel{ChannelID: ch.ID, AccessHash: ch.AccessHash}
+			c.peers[chatID] = peer
+			if ch.Forum {
+				forumChannels = append(forumChannels, forumChannel{
+					channel: ch,
+					peer:    peer,
+					baseID:  chatID,
+				})
+				continue
+			}
 			out = append(out, protocol.RemoteChat{
 				Platform: protocol.PlatformTelegram,
 				ChatID:   chatID,
@@ -341,7 +357,103 @@ func (c *Connector) GetChats(ctx context.Context) ([]protocol.RemoteChat, error)
 	}
 	c.mu.Unlock()
 
+	for _, fc := range forumChannels {
+		topics, err := c.fetchForumTopics(ctx, cli, fc.peer, fc.channel)
+		if err != nil || len(topics) == 0 {
+			// Fallback to the supergroup itself if topics cannot be fetched.
+			out = append(out, protocol.RemoteChat{
+				Platform: protocol.PlatformTelegram,
+				ChatID:   fc.baseID,
+				Name:     fc.channel.Title,
+				IsGroup:  true,
+			})
+			continue
+		}
+		for _, t := range topics {
+			topicChatID := formatTopicChatID(fc.channel.ID, fc.channel.AccessHash, t.ID)
+			topicTitle := strings.TrimSpace(t.Title)
+			if topicTitle == "" {
+				if t.ID == 1 {
+					topicTitle = "General"
+				} else {
+					topicTitle = fmt.Sprintf("Topic %d", t.ID)
+				}
+			}
+			c.mu.Lock()
+			c.peers[topicChatID] = fc.peer
+			c.mu.Unlock()
+			out = append(out, protocol.RemoteChat{
+				Platform:      protocol.PlatformTelegram,
+				ChatID:        topicChatID,
+				Name:          fmt.Sprintf("%s / %s", fc.channel.Title, topicTitle),
+				DisplayHandle: fc.channel.Title,
+				IsGroup:       true,
+			})
+		}
+	}
+
 	return out, nil
+}
+
+func formatTopicChatID(channelID, accessHash int64, topicID int) string {
+	return fmt.Sprintf("channel:%d:%d:topic:%d", channelID, accessHash, topicID)
+}
+
+func (c *Connector) fetchForumTopics(ctx context.Context, cli *telegram.Client, peer *tg.InputPeerChannel, ch *tg.Channel) ([]*tg.ForumTopic, error) {
+	isAdmin := ch.Creator || ch.AdminRights != (tg.ChatAdminRights{})
+	var all []*tg.ForumTopic
+	seen := make(map[int]struct{})
+	offsetDate, offsetID, offsetTopic := 0, 0, 0
+
+	for page := 0; page < 5; page++ {
+		resp, err := cli.API().MessagesGetForumTopics(ctx, &tg.MessagesGetForumTopicsRequest{
+			Peer:        peer,
+			OffsetDate:  offsetDate,
+			OffsetID:    offsetID,
+			OffsetTopic: offsetTopic,
+			Limit:       100,
+		})
+		if err != nil {
+			if len(all) > 0 {
+				return all, nil
+			}
+			return nil, err
+		}
+		if len(resp.Topics) == 0 {
+			break
+		}
+
+		var lastTopic *tg.ForumTopic
+		addedInPage := 0
+		for _, tc := range resp.Topics {
+			ft, ok := tc.(*tg.ForumTopic)
+			if !ok {
+				continue
+			}
+			lastTopic = ft
+			if _, dup := seen[ft.ID]; dup {
+				continue
+			}
+			seen[ft.ID] = struct{}{}
+			if ft.Hidden {
+				continue
+			}
+			if ft.Closed && !isAdmin {
+				continue
+			}
+			all = append(all, ft)
+			addedInPage++
+		}
+
+		if len(resp.Topics) < 100 || lastTopic == nil || addedInPage == 0 {
+			break
+		}
+		offsetDate = lastTopic.Date
+		offsetID = lastTopic.TopMessage
+		offsetTopic = lastTopic.ID
+	}
+
+	return all, nil
 }
 
 // UploadMedia uploads files ONCE to Telegram servers (via Saved Messages / uploadMedia)
@@ -453,35 +565,50 @@ func toReusableInputMedia(m tg.MessageMediaClass) (tg.InputMediaClass, *tg.Input
 	}
 }
 
-func (c *Connector) resolvePeer(chatID string) (tg.InputPeerClass, error) {
-	c.mu.RLock()
-	if peer, ok := c.peers[chatID]; ok {
-		c.mu.RUnlock()
-		return peer, nil
-	}
-	c.mu.RUnlock()
-
+func parsePeerAndTopic(chatID string) (tg.InputPeerClass, int, bool) {
 	parts := strings.Split(chatID, ":")
 	switch {
 	case len(parts) == 3 && parts[0] == "user":
 		id, err1 := strconv.ParseInt(parts[1], 10, 64)
 		hash, err2 := strconv.ParseInt(parts[2], 10, 64)
 		if err1 == nil && err2 == nil {
-			return &tg.InputPeerUser{UserID: id, AccessHash: hash}, nil
+			return &tg.InputPeerUser{UserID: id, AccessHash: hash}, 0, true
 		}
 	case len(parts) == 2 && parts[0] == "chat":
 		id, err := strconv.ParseInt(parts[1], 10, 64)
 		if err == nil {
-			return &tg.InputPeerChat{ChatID: id}, nil
+			return &tg.InputPeerChat{ChatID: id}, 0, true
 		}
 	case len(parts) == 3 && parts[0] == "channel":
 		id, err1 := strconv.ParseInt(parts[1], 10, 64)
 		hash, err2 := strconv.ParseInt(parts[2], 10, 64)
 		if err1 == nil && err2 == nil {
-			return &tg.InputPeerChannel{ChannelID: id, AccessHash: hash}, nil
+			return &tg.InputPeerChannel{ChannelID: id, AccessHash: hash}, 0, true
+		}
+	case len(parts) == 5 && parts[0] == "channel" && parts[3] == "topic":
+		id, err1 := strconv.ParseInt(parts[1], 10, 64)
+		hash, err2 := strconv.ParseInt(parts[2], 10, 64)
+		topicID, err3 := strconv.Atoi(parts[4])
+		if err1 == nil && err2 == nil && err3 == nil && topicID > 0 {
+			return &tg.InputPeerChannel{ChannelID: id, AccessHash: hash}, topicID, true
 		}
 	}
-	return nil, fmt.Errorf("неизвестный Telegram chat_id: %s (сначала загрузите список чатов)", chatID)
+	return nil, 0, false
+}
+
+func (c *Connector) resolvePeerAndTopic(chatID string) (tg.InputPeerClass, int, error) {
+	parsedPeer, topicID, parsedOK := parsePeerAndTopic(chatID)
+
+	c.mu.RLock()
+	cachedPeer, hasCached := c.peers[chatID]
+	c.mu.RUnlock()
+	if hasCached {
+		return cachedPeer, topicID, nil
+	}
+	if parsedOK {
+		return parsedPeer, topicID, nil
+	}
+	return nil, 0, fmt.Errorf("неизвестный Telegram chat_id: %s (сначала загрузите список чатов)", chatID)
 }
 
 func (c *Connector) SendPost(ctx context.Context, chatID, htmlText string, media []protocol.UploadedMedia) error {
@@ -493,12 +620,17 @@ func (c *Connector) SendPost(ctx context.Context, chatID, htmlText string, media
 		return fmt.Errorf("Telegram не подключён")
 	}
 
-	peer, err := c.resolvePeer(chatID)
+	peer, topicID, err := c.resolvePeerAndTopic(chatID)
 	if err != nil {
 		return err
 	}
 
-	sender := message.NewSender(cli.API()).To(peer)
+	reqBuilder := message.NewSender(cli.API()).To(peer)
+	sender := &reqBuilder.Builder
+	// Topic ID 1 is the "General" topic; Telegram MTProto expects ReplyToMsgID only for non-General topics.
+	if topicID > 1 {
+		sender = reqBuilder.Reply(topicID)
+	}
 	hasText := strings.TrimSpace(htmlText) != ""
 	var styled message.StyledTextOption
 	if hasText {

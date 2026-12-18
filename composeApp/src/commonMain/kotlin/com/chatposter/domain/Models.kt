@@ -93,6 +93,162 @@ data class Recipient(
         val waAvailable = channels[MessengerPlatform.WHATSAPP]?.isAvailable == true
         return tgAvailable && waAvailable
     }
+
+    /**
+     * Returns parent-group metadata if this recipient represents a Telegram forum topic
+     * (`channel:<id>:<hash>:topic:<topicId>`) or a WhatsApp community subgroup.
+     */
+    fun topicParentInfo(): TopicParentInfo? {
+        val tg = channels[MessengerPlatform.TELEGRAM]
+        if (tg != null) {
+            val baseChannelKey = parseTelegramTopicParentKey(tg.externalChatId)
+            if (baseChannelKey != null) {
+                val parentTitle = tg.displayHandle.trim().ifEmpty {
+                    name.substringBefore(" / ").trim()
+                }
+                val topicTitle = if (name.contains(" / ")) {
+                    name.substringAfter(" / ").trim().ifEmpty { name }
+                } else {
+                    name
+                }
+                return TopicParentInfo(
+                    parentKey = "TELEGRAM:$baseChannelKey",
+                    parentTitle = parentTitle.ifEmpty { name },
+                    topicTitle = topicTitle,
+                    platform = MessengerPlatform.TELEGRAM,
+                )
+            }
+        }
+
+        val wa = channels[MessengerPlatform.WHATSAPP]
+        if (isGroup && wa != null && wa.displayHandle.isNotBlank() &&
+            wa.externalChatId.endsWith("@g.us", ignoreCase = true)
+        ) {
+            val parentTitle = wa.displayHandle.trim()
+            val prefix = "$parentTitle / "
+            val topicTitle = if (name.startsWith(prefix)) {
+                name.removePrefix(prefix).trim().ifEmpty { name }
+            } else {
+                name
+            }
+            return TopicParentInfo(
+                parentKey = "WHATSAPP:${parentTitle.lowercase()}",
+                parentTitle = parentTitle,
+                topicTitle = topicTitle,
+                platform = MessengerPlatform.WHATSAPP,
+            )
+        }
+
+        return null
+    }
+}
+
+data class TopicParentInfo(
+    val parentKey: String,
+    val parentTitle: String,
+    val topicTitle: String,
+    val platform: MessengerPlatform,
+)
+
+data class TopicPickerItem(
+    val recipient: Recipient,
+    val topicTitle: String,
+    val isMember: Boolean,
+)
+
+sealed interface GroupPickerEntry {
+    val sortSelected: Boolean
+
+    data class Single(
+        val recipient: Recipient,
+        override val sortSelected: Boolean,
+    ) : GroupPickerEntry
+
+    data class TopicGroup(
+        val parentKey: String,
+        val parentTitle: String,
+        val platform: MessengerPlatform,
+        val topics: List<TopicPickerItem>,
+        val selectedCount: Int,
+    ) : GroupPickerEntry {
+        override val sortSelected: Boolean
+            get() = selectedCount > 0
+    }
+}
+
+fun parseTelegramTopicParentKey(externalChatId: String): String? {
+    val parts = externalChatId.trim().split(":")
+    if (parts.size != 5 || parts[0] != "channel" || parts[3] != "topic") return null
+    val channelId = parts[1].toLongOrNull() ?: return null
+    val accessHash = parts[2].toLongOrNull() ?: return null
+    val topicId = parts[4].toIntOrNull() ?: return null
+    if (topicId <= 0) return null
+    return "channel:$channelId:$accessHash"
+}
+
+fun buildGroupPickerEntries(
+    recipients: List<Recipient>,
+    groupId: String,
+    query: String,
+): List<GroupPickerEntry> {
+    val q = query.trim().lowercase()
+    val matched = if (q.isEmpty()) {
+        recipients
+    } else {
+        recipients.filter { r ->
+            r.name.lowercase().contains(q) ||
+                (r.phoneE164?.lowercase()?.contains(q) == true) ||
+                r.channels.values.any { it.displayHandle.lowercase().contains(q) }
+        }
+    }
+
+    val grouped = linkedMapOf<String, MutableList<Pair<Recipient, TopicParentInfo>>>()
+    val standalone = mutableListOf<Recipient>()
+
+    for (r in matched) {
+        val info = r.topicParentInfo()
+        if (info == null) {
+            standalone += r
+        } else {
+            grouped.getOrPut(info.parentKey) { mutableListOf() } += (r to info)
+        }
+    }
+
+    val entries = mutableListOf<GroupPickerEntry>()
+    for ((parentKey, pairs) in grouped) {
+        val firstInfo = pairs.first().second
+        val shouldGroup = firstInfo.platform == MessengerPlatform.TELEGRAM || pairs.size >= 2
+        if (!shouldGroup) {
+            standalone += pairs.map { it.first }
+            continue
+        }
+        val topics = pairs.map { (recipient, info) ->
+            TopicPickerItem(
+                recipient = recipient,
+                topicTitle = info.topicTitle,
+                isMember = groupId in recipient.groupIds,
+            )
+        }.sortedWith(
+            compareByDescending<TopicPickerItem> { it.isMember }
+                .thenBy { it.topicTitle.lowercase() }
+        )
+        entries += GroupPickerEntry.TopicGroup(
+            parentKey = parentKey,
+            parentTitle = firstInfo.parentTitle,
+            platform = firstInfo.platform,
+            topics = topics,
+            selectedCount = topics.count { it.isMember },
+        )
+    }
+
+    for (r in standalone) {
+        entries += GroupPickerEntry.Single(
+            recipient = r,
+            sortSelected = groupId in r.groupIds,
+        )
+    }
+
+    return entries.sortedByDescending { it.sortSelected }
 }
 
 data class MediaAttachment(

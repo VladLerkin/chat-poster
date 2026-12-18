@@ -479,4 +479,139 @@ class DomainLogicTest {
         assertEquals(0, lastProgress?.failedCount)
         assertTrue(cache.get(MessengerPlatform.TELEGRAM, "/p/1.jpg")?.handle != "old-handle")
     }
+
+    @Test
+    fun groupPickerGroupsTelegramTopicsAndWhatsAppCommunities() {
+        val tgGeneral = Recipient(
+            id = "tg-t1",
+            name = "Клуб / General",
+            phoneE164 = null,
+            isGroup = true,
+            preferenceProfileId = null,
+            notes = "",
+            channels = mapOf(
+                MessengerPlatform.TELEGRAM to RecipientChannel(
+                    id = "c1",
+                    recipientId = "tg-t1",
+                    platform = MessengerPlatform.TELEGRAM,
+                    externalChatId = "channel:1001:2002:topic:1",
+                    displayHandle = "Клуб",
+                    isAvailable = true,
+                    isEnabled = true,
+                    updatedAt = 1L,
+                )
+            ),
+            groupIds = emptySet(),
+            updatedAt = 1L,
+        )
+        val tgNews = Recipient(
+            id = "tg-t2",
+            name = "Клуб / Новости",
+            phoneE164 = null,
+            isGroup = true,
+            preferenceProfileId = null,
+            notes = "",
+            channels = mapOf(
+                MessengerPlatform.TELEGRAM to RecipientChannel(
+                    id = "c2",
+                    recipientId = "tg-t2",
+                    platform = MessengerPlatform.TELEGRAM,
+                    externalChatId = "channel:1001:2002:topic:42",
+                    displayHandle = "Клуб",
+                    isAvailable = true,
+                    isEnabled = true,
+                    updatedAt = 1L,
+                )
+            ),
+            groupIds = setOf("grp-1"),
+            updatedAt = 1L,
+        )
+        val waSub1 = Recipient(
+            id = "wa-s1",
+            name = "Школа / 5А",
+            phoneE164 = null,
+            isGroup = true,
+            preferenceProfileId = null,
+            notes = "",
+            channels = mapOf(
+                MessengerPlatform.WHATSAPP to RecipientChannel(
+                    id = "c3",
+                    recipientId = "wa-s1",
+                    platform = MessengerPlatform.WHATSAPP,
+                    externalChatId = "1203630001@g.us",
+                    displayHandle = "Школа",
+                    isAvailable = true,
+                    isEnabled = true,
+                    updatedAt = 1L,
+                )
+            ),
+            groupIds = emptySet(),
+            updatedAt = 1L,
+        )
+        val waSub2 = Recipient(
+            id = "wa-s2",
+            name = "Школа / Объявления",
+            phoneE164 = null,
+            isGroup = true,
+            preferenceProfileId = null,
+            notes = "",
+            channels = mapOf(
+                MessengerPlatform.WHATSAPP to RecipientChannel(
+                    id = "c4",
+                    recipientId = "wa-s2",
+                    platform = MessengerPlatform.WHATSAPP,
+                    externalChatId = "1203630002@g.us",
+                    displayHandle = "Школа",
+                    isAvailable = true,
+                    isEnabled = true,
+                    updatedAt = 1L,
+                )
+            ),
+            groupIds = emptySet(),
+            updatedAt = 1L,
+        )
+        val regularContact = Recipient(
+            id = "u1",
+            name = "Иван",
+            phoneE164 = "+79991112233",
+            isGroup = false,
+            preferenceProfileId = null,
+            notes = "",
+            channels = emptyMap(),
+            groupIds = emptySet(),
+            updatedAt = 1L,
+        )
+
+        assertEquals("channel:1001:2002", parseTelegramTopicParentKey("channel:1001:2002:topic:42"))
+        assertEquals(null, parseTelegramTopicParentKey("channel:1001:2002"))
+
+        val entries = buildGroupPickerEntries(
+            recipients = listOf(regularContact, waSub1, waSub2, tgGeneral, tgNews),
+            groupId = "grp-1",
+            query = "",
+        )
+
+        assertEquals(3, entries.size)
+        // Selected Telegram forum group sorts first
+        val first = entries[0] as GroupPickerEntry.TopicGroup
+        assertEquals("Клуб", first.parentTitle)
+        assertEquals(MessengerPlatform.TELEGRAM, first.platform)
+        assertEquals(1, first.selectedCount)
+        assertEquals(listOf("Новости", "General"), first.topics.map { it.topicTitle })
+
+        val waGroup = entries.filterIsInstance<GroupPickerEntry.TopicGroup>()
+            .first { it.platform == MessengerPlatform.WHATSAPP }
+        assertEquals("Школа", waGroup.parentTitle)
+        assertEquals(2, waGroup.topics.size)
+
+        // Filtering by topic name narrows down the group
+        val filtered = buildGroupPickerEntries(
+            recipients = listOf(regularContact, waSub1, waSub2, tgGeneral, tgNews),
+            groupId = "grp-1",
+            query = "новост",
+        )
+        assertEquals(1, filtered.size)
+        val filteredTg = filtered.single() as GroupPickerEntry.TopicGroup
+        assertEquals(listOf("Новости"), filteredTg.topics.map { it.topicTitle })
+    }
 }
