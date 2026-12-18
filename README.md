@@ -2,6 +2,8 @@
 
 > Personal cross-platform multi-messenger broadcaster (Telegram, WhatsApp, MAX) built with Kotlin Multiplatform, Compose Multiplatform, and a pure-Go protocol engine
 
+[![Website](https://img.shields.io/badge/Website-vladlerkin.github.io-2563EB.svg?logo=githubpages&logoColor=white)](https://vladlerkin.github.io/chat-poster/)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-blue.svg?logo=kotlin)](https://kotlinlang.org)
 [![Compose Multiplatform](https://img.shields.io/badge/Compose%20Multiplatform-1.12.2-brightgreen)](https://www.jetbrains.com/lp/compose-multiplatform/)
 [![Go](https://img.shields.io/badge/Go-1.26+-00ADD8.svg?logo=go)](https://go.dev)
@@ -23,7 +25,7 @@
 
 ### [⬇️ Download Latest Release](https://github.com/VladLerkin/chat-poster/releases)
 
-**[📄 View Release Notes (Changelog)](https://github.com/VladLerkin/chat-poster/blob/main/RELEASE_NOTES.md)**
+**[🌐 Official Website](https://vladlerkin.github.io/chat-poster/)** • **[📄 View Release Notes (Changelog)](https://github.com/VladLerkin/chat-poster/blob/main/RELEASE_NOTES.md)**
 
 </div>
 
@@ -169,6 +171,10 @@ If you find this project useful and would like to support its ongoing developmen
 👉 [https://www.donationalerts.com/r/vladlerkin](https://www.donationalerts.com/r/vladlerkin)
 
 Thank you for supporting open-source! 🙏
+
+## 📄 License
+
+This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see the [LICENSE](LICENSE) file for details.
 
 ---
 
