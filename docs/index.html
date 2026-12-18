@@ -292,12 +292,20 @@
 
     .btn-secondary:hover { background: var(--surface-2); }
 
-    .btn-donate {
-      background: #f57507;
-      color: #ffffff;
+    .donate-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.98rem;
+      font-weight: 500;
+      color: var(--muted);
+      transition: color 0.15s ease;
     }
 
-    .btn-donate:hover { background: #dc6604; }
+    .donate-link:hover {
+      color: var(--text);
+      text-decoration: underline;
+    }
 
     .platforms {
       display: flex;
@@ -549,7 +557,7 @@
       <p class="section-lead">
         Chat Poster is 100% free, open-source, and ad-free. If it saves you time when sending updates across Telegram, WhatsApp, and MAX, you can support ongoing development.
       </p>
-      <a class="btn btn-donate" href="https://www.donationalerts.com/r/vladlerkin" target="_blank" rel="noopener">
+      <a class="donate-link" href="https://www.donationalerts.com/r/vladlerkin" target="_blank" rel="noopener">
         ❤️ Support on DonationAlerts
       </a>
     </section>

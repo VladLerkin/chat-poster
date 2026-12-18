@@ -4,7 +4,12 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (December 2026)
 
-**v1.0.22** (2026-12-18) — Current release
+**v1.0.23** (2026-12-19) — Current release
+
+* **Open-Source Licensing (GPL-3.0):** Added the official GNU General Public License v3.0 (`LICENSE`), a GPLv3 badge and License section in `README.md`, and the `license` property to `SoftwareApplication` Schema.org metadata in `docs/index.html`.
+* **Website & Documentation Polish:** Added official GitHub Pages links (`vladlerkin.github.io/chat-poster`) to `README.md` and replaced the bright orange DonationAlerts button on the landing page (`docs/index.html`) with an understated text link.
+
+**v1.0.22** (2026-12-18)
 
 * **Telegram Forum Topics & WhatsApp Communities Subgroups:** Added Telegram forum topic discovery (`MessagesGetForumTopics`) and topic-targeted delivery (`channel:<id>:<hash>:topic:<topic_id>` with `ReplyToMsgID` for non-General topics) in `messenger-core/internal/telegram/client.go`. Updated WhatsApp group import (`messenger-core/internal/whatsapp/client.go`) to skip non-sendable Community parent containers (`IsParent`) and label linked community subgroups with their parent Community name. Added a collapsible parent/subgroup tree picker in `GroupMembersPickerDialog` so individual topics or subgroups can be selected across broadcast groups.
 * **Broadcast Group Renaming:** Added in-place renaming for broadcast groups on the **Groups** tab (edit icon next to delete) using a safe `UPDATE` query (`renameAudienceGroup` in `ChatPoster.sq` / `ChatPosterRepository.kt`) that preserves all member links and propagates cleanly via UUID/LWW sync.
