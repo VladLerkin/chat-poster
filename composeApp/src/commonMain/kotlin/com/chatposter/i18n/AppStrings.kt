@@ -148,6 +148,8 @@ data class AppStrings(
 
     // Recipient row & dialogs
     val groupChatBadge: String,
+    val textOnlyBadge: String,
+    val textOnlySuffix: String,
     val nonRuPhoneHint: String,
     val groupsPrefix: (names: String) -> String,
     val channelsPrefix: String,
@@ -170,6 +172,8 @@ data class AppStrings(
     val phoneLabel: String,
     val nonRuMaxAutoHint: String,
     val isGroupChatLabel: String,
+    val textOnlyLabel: String,
+    val textOnlyHint: String,
     val preferenceProfileSectionTitle: String,
     val channelsSectionTitle: String,
     val channelAvailableLabel: String,
@@ -255,7 +259,9 @@ data class AppStrings(
     val sendToRecipientStep: (platform: String, recipient: String, current: Int, total: Int) -> String,
     val sendToRecipientBlockStep: (platform: String, recipient: String, current: Int, total: Int, blockIndex: Int, blockTotal: Int) -> String,
     val sendBlockFailedPrefix: (blockIndex: Int, blockTotal: Int, error: String) -> String,
+    val sendSkippedTextOnlyNoText: String,
     val sendFinished: (sent: Int, total: Int) -> String,
+    val sendFinishedWithSkipped: (sent: Int, total: Int, skipped: Int) -> String,
 
     // Android specific
     val contactsPermissionDenied: String,
@@ -420,6 +426,8 @@ data class AppStrings(
             shownCount = { shown, total -> "Показано: $shown из $total" },
 
             groupChatBadge = "[Чат-группа] ",
+            textOnlyBadge = "[Только текст] ",
+            textOnlySuffix = " (только текст)",
             nonRuPhoneHint = " · не +7 (без MAX)",
             groupsPrefix = { names -> "Группы: $names" },
             channelsPrefix = "Каналы: ",
@@ -444,6 +452,8 @@ data class AppStrings(
             phoneLabel = "Телефон (+7...)",
             nonRuMaxAutoHint = "Номер не на +7: MAX не будет проверяться автоматически.",
             isGroupChatLabel = "Это групповой чат",
+            textOnlyLabel = "Только текст (без фото и видео)",
+            textOnlyHint = "Медиафайлы будут пропускаться при отправке этому контакту. Посты только из медиа не отправятся.",
             preferenceProfileSectionTitle = "Профиль предпочтений (обычно 1–2 канала)",
             channelsSectionTitle = "Наличие и отправка по каналам",
             channelAvailableLabel = "Есть",
@@ -533,7 +543,9 @@ data class AppStrings(
                 "Отправка в $platform: $recipient ($current/$total) — блок $bIdx/$bTotal..."
             },
             sendBlockFailedPrefix = { bIdx, bTotal, err -> "Блок $bIdx/$bTotal: $err" },
+            sendSkippedTextOnlyNoText = "Пропущено: режим «Только текст», а в посте нет текста",
             sendFinished = { sent, total -> "Готово: отправлено $sent из $total" },
+            sendFinishedWithSkipped = { sent, total, skipped -> "Готово: отправлено $sent из $total (пропущено: $skipped)" },
 
             contactsPermissionDenied = "Нет разрешения на чтение контактов",
             shareQrChooserTitle = { label -> "Отправить QR-код ($label)" },
@@ -684,6 +696,8 @@ data class AppStrings(
             shownCount = { shown, total -> "Showing: $shown of $total" },
 
             groupChatBadge = "[Group chat] ",
+            textOnlyBadge = "[Text only] ",
+            textOnlySuffix = " (text only)",
             nonRuPhoneHint = " · non-+7 (no MAX)",
             groupsPrefix = { names -> "Groups: $names" },
             channelsPrefix = "Channels: ",
@@ -708,6 +722,8 @@ data class AppStrings(
             phoneLabel = "Phone (+1..., +7...)",
             nonRuMaxAutoHint = "Non-+7 number: MAX will not be checked automatically.",
             isGroupChatLabel = "This is a group chat",
+            textOnlyLabel = "Text only (no photos or videos)",
+            textOnlyHint = "Media attachments will be skipped for this contact. Media-only posts will skip this recipient.",
             preferenceProfileSectionTitle = "Preference profile (usually 1–2 channels)",
             channelsSectionTitle = "Channel availability & sending",
             channelAvailableLabel = "Available",
@@ -797,7 +813,9 @@ data class AppStrings(
                 "Sending to $platform: $recipient ($current/$total) — block $bIdx/$bTotal..."
             },
             sendBlockFailedPrefix = { bIdx, bTotal, err -> "Block $bIdx/$bTotal: $err" },
+            sendSkippedTextOnlyNoText = "Skipped: text-only mode and post has no text",
             sendFinished = { sent, total -> "Done: sent $sent of $total" },
+            sendFinishedWithSkipped = { sent, total, skipped -> "Done: sent $sent of $total (skipped: $skipped)" },
 
             contactsPermissionDenied = "Contacts read permission denied",
             shareQrChooserTitle = { label -> "Share QR code ($label)" },

@@ -29,6 +29,7 @@ data class SyncRecipient(
     val isGroup: Boolean = false,
     val preferenceProfileId: String? = null,
     val notes: String = "",
+    val textOnly: Boolean = false,
     val updatedAt: Long,
     val deletedAt: Long? = null,
 )

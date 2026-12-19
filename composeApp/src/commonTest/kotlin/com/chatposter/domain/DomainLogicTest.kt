@@ -211,9 +211,15 @@ class DomainLogicTest {
         override fun shutdown() = Unit
     }
 
-    private fun target(id: String, name: String, platform: MessengerPlatform, chatId: String): DeliveryTarget {
+    private fun target(
+        id: String,
+        name: String,
+        platform: MessengerPlatform,
+        chatId: String,
+        textOnly: Boolean = false,
+    ): DeliveryTarget {
         val ch = RecipientChannel("ch-$id-$platform", id, platform, chatId, name, isAvailable = true, isEnabled = true, updatedAt = 1L)
-        val r = Recipient(id, name, null, false, null, "", mapOf(platform to ch), emptySet(), 1L)
+        val r = Recipient(id, name, null, false, null, "", mapOf(platform to ch), emptySet(), 1L, textOnly = textOnly)
         return DeliveryTarget(r, platform, ch)
     }
 
@@ -613,5 +619,94 @@ class DomainLogicTest {
         assertEquals(1, filtered.size)
         val filteredTg = filtered.single() as GroupPickerEntry.TopicGroup
         assertEquals(listOf("Новости"), filteredTg.topics.map { it.topicTitle })
+    }
+
+    @Test
+    fun sendQueueRunnerSkipsMediaForTextOnlyRecipientsAndAvoidsUnusedUploads() = runBlocking {
+        val bridge = FakeBridge()
+        val blocks = listOf(
+            PostBlock.Text("b1", "**Привет**"),
+            PostBlock.Media(
+                "b2",
+                listOf(MediaAttachment("/p/1.jpg", "1.jpg", isVideo = false)),
+            ),
+            PostBlock.Text("b3", "До встречи"),
+        )
+        val targets = listOf(
+            // Telegram has a normal recipient -> media should upload for Telegram
+            target("r1", "Анна", MessengerPlatform.TELEGRAM, "tg-1", textOnly = false),
+            // Telegram also has a text-only recipient -> receives only text blocks
+            target("r2", "Дедушка", MessengerPlatform.TELEGRAM, "tg-2", textOnly = true),
+            // WhatsApp only has a text-only recipient -> WhatsApp should NOT upload media at all
+            target("r3", "Бабушка", MessengerPlatform.WHATSAPP, "wa-3", textOnly = true),
+        )
+
+        var lastProgress: SendBatchProgress? = null
+        SendQueueRunner.run(
+            targets = targets,
+            blocks = blocks,
+            bridge = bridge,
+            repository = null,
+            onProgress = { lastProgress = it },
+            blockDelayMs = { 0L },
+            targetDelayMs = { 0L },
+        )
+
+        assertEquals(
+            listOf(MessengerPlatform.TELEGRAM to listOf("/p/1.jpg")),
+            bridge.uploadCalls,
+        )
+        assertEquals(
+            listOf(
+                SentCall(MessengerPlatform.TELEGRAM, "tg-1", "<b>Привет</b>", emptyList()),
+                SentCall(MessengerPlatform.TELEGRAM, "tg-1", "", listOf("/p/1.jpg")),
+                SentCall(MessengerPlatform.TELEGRAM, "tg-1", "До встречи", emptyList()),
+                SentCall(MessengerPlatform.TELEGRAM, "tg-2", "<b>Привет</b>", emptyList()),
+                SentCall(MessengerPlatform.TELEGRAM, "tg-2", "До встречи", emptyList()),
+                SentCall(MessengerPlatform.WHATSAPP, "wa-3", "*Привет*", emptyList()),
+                SentCall(MessengerPlatform.WHATSAPP, "wa-3", "До встречи", emptyList()),
+            ),
+            bridge.sentCalls,
+        )
+        assertEquals(3, lastProgress?.sentCount)
+        assertEquals(0, lastProgress?.skippedCount)
+        assertEquals(0, lastProgress?.failedCount)
+    }
+
+    @Test
+    fun sendQueueRunnerSkipsTextOnlyRecipientOnMediaOnlyPost() = runBlocking {
+        val bridge = FakeBridge()
+        val blocks = listOf(
+            PostBlock.Media(
+                "b1",
+                listOf(MediaAttachment("/p/photo.jpg", "photo.jpg", isVideo = false)),
+            ),
+        )
+        val targets = listOf(
+            target("r1", "Обычный", MessengerPlatform.TELEGRAM, "tg-1", textOnly = false),
+            target("r2", "Только текст", MessengerPlatform.WHATSAPP, "wa-2", textOnly = true),
+        )
+
+        var lastProgress: SendBatchProgress? = null
+        SendQueueRunner.run(
+            targets = targets,
+            blocks = blocks,
+            bridge = bridge,
+            repository = null,
+            onProgress = { lastProgress = it },
+            blockDelayMs = { 0L },
+            targetDelayMs = { 0L },
+        )
+
+        assertEquals(listOf(MessengerPlatform.TELEGRAM to listOf("/p/photo.jpg")), bridge.uploadCalls)
+        assertEquals(
+            listOf(SentCall(MessengerPlatform.TELEGRAM, "tg-1", "", listOf("/p/photo.jpg"))),
+            bridge.sentCalls,
+        )
+        assertEquals(1, lastProgress?.sentCount)
+        assertEquals(1, lastProgress?.skippedCount)
+        assertEquals(0, lastProgress?.failedCount)
+        assertEquals(SendItemStatus.SENT, lastProgress?.items?.get(0)?.status)
+        assertEquals(SendItemStatus.SKIPPED, lastProgress?.items?.get(1)?.status)
     }
 }

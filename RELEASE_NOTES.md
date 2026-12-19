@@ -4,7 +4,13 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (December 2026)
 
-**v1.0.23** (2026-12-19) — Current release
+**v1.0.24** (2026-12-19) — Current release
+
+* **Text-Only Mode per Contact (No Media):** Added a **“Text only (no photos or videos)”** / **«Только текст (без фото и видео)»** toggle to the contact editor (`RecipientEditorDialog`) with a `[Text only]` badge in contact lists and a `(text only)` indicator in the broadcast preview and confirmation dialog.
+* **Smart Media Filtering & Skipping in `SendQueueRunner`:** Media blocks (`PostBlock.Media`) are automatically skipped for text-only recipients while text blocks are delivered in order. Platforms whose targets are all text-only skip media uploads entirely, and media-only posts cleanly mark text-only recipients as `SKIPPED` (`⏭️`) rather than failing.
+* **Database Migration & Cross-Device Sync:** Added `text_only` to `recipients` (`ChatPoster.sq` + `1.sqm` migration with automatic schema migration for existing desktop SQLite databases) and `SyncRecipient` (`SyncEngine.kt`) with full backward compatibility for existing `sync_data.json` files.
+
+**v1.0.23** (2026-12-19)
 
 * **Open-Source Licensing (GPL-3.0):** Added the official GNU General Public License v3.0 (`LICENSE`), a GPLv3 badge and License section in `README.md`, and the `license` property to `SoftwareApplication` Schema.org metadata in `docs/index.html`.
 * **Website & Documentation Polish:** Added official GitHub Pages links (`vladlerkin.github.io/chat-poster`) to `README.md` and replaced the bright orange DonationAlerts button on the landing page (`docs/index.html`) with an understated text link.

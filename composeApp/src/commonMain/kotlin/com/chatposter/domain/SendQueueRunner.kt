@@ -11,6 +11,7 @@ enum class SendItemStatus {
     PENDING,
     SENDING,
     SENT,
+    SKIPPED,
     FAILED,
 }
 
@@ -38,6 +39,7 @@ data class SendBatchProgress(
     val totalUploadFiles: Int = 0,
 ) {
     val sentCount: Int get() = items.count { it.status == SendItemStatus.SENT }
+    val skippedCount: Int get() = items.count { it.status == SendItemStatus.SKIPPED }
     val failedCount: Int get() = items.count { it.status == SendItemStatus.FAILED }
 }
 
@@ -120,9 +122,13 @@ object SendQueueRunner {
         val batchId = ChatPosterRepository.newId()
         val states = targets.map { SendItemState(it) }.toMutableList()
         val platformsInvolved = targets.map { it.platform }.distinct()
+        val platformsNeedingMedia = targets
+            .filter { !it.recipient.textOnly }
+            .map { it.platform }
+            .distinct()
 
         val uniqueAttachments = sendableBlocks.allAttachments()
-        val missingByPlatform = platformsInvolved.associateWith { platform ->
+        val missingByPlatform = platformsNeedingMedia.associateWith { platform ->
             uniqueAttachments.filter { att -> uploadedMediaCache.get(platform, att.localPath) == null }
         }
         val totalUploadFiles = missingByPlatform.values.sumOf { it.size }
@@ -156,7 +162,7 @@ object SendQueueRunner {
         val uploadErrorsByPlatform = mutableMapOf<MessengerPlatform, String>()
 
         if (uniqueAttachments.isNotEmpty()) {
-            for (platform in platformsInvolved) {
+            for (platform in platformsNeedingMedia) {
                 val byPath = LinkedHashMap<String, UploadedMedia>(uniqueAttachments.size)
                 val freshlyUploaded = mutableSetOf<String>()
                 for (attachment in uniqueAttachments) {
@@ -228,7 +234,17 @@ object SendQueueRunner {
                 item.target.recipient.phoneE164.orEmpty()
             }
 
-            val uploadErr = uploadErrorsByPlatform[platform]
+            val recipientBlocks = sendableBlocks.blocksForRecipient(item.target.recipient)
+            if (recipientBlocks.isEmpty()) {
+                val reason = AppLocalization.strings.sendSkippedTextOnlyNoText
+                states[i] = item.copy(status = SendItemStatus.SKIPPED, error = reason)
+                repository?.logSendResult(batchId, item.target.recipient.id, platform, "SKIPPED", reason)
+                emit(AppLocalization.strings.sendProgressStep(i + 1, states.size), true, SendBatchStage.SENDING_MESSAGES)
+                continue
+            }
+
+            val needsMediaForTarget = recipientBlocks.any { it is PostBlock.Media }
+            val uploadErr = if (needsMediaForTarget) uploadErrorsByPlatform[platform] else null
             if (uploadErr != null) {
                 states[i] = item.copy(
                     status = SendItemStatus.FAILED,
@@ -254,16 +270,16 @@ object SendQueueRunner {
 
             var failedError: String? = null
 
-            for (blockIdx in sendableBlocks.indices) {
-                val block = sendableBlocks[blockIdx]
-                val stepLabel = if (sendableBlocks.size > 1) {
+            for (blockIdx in recipientBlocks.indices) {
+                val block = recipientBlocks[blockIdx]
+                val stepLabel = if (recipientBlocks.size > 1) {
                     AppLocalization.strings.sendToRecipientBlockStep(
                         platform.label,
                         item.target.recipient.name,
                         i + 1,
                         states.size,
                         blockIdx + 1,
-                        sendableBlocks.size,
+                        recipientBlocks.size,
                     )
                 } else {
                     AppLocalization.strings.sendToRecipientStep(
@@ -353,8 +369,8 @@ object SendQueueRunner {
 
                 if (result.isFailure) {
                     val rawMsg = result.exceptionOrNull()?.message ?: result.exceptionOrNull().toString()
-                    failedError = if (sendableBlocks.size > 1) {
-                        AppLocalization.strings.sendBlockFailedPrefix(blockIdx + 1, sendableBlocks.size, rawMsg)
+                    failedError = if (recipientBlocks.size > 1) {
+                        AppLocalization.strings.sendBlockFailedPrefix(blockIdx + 1, recipientBlocks.size, rawMsg)
                     } else {
                         rawMsg
                     }
@@ -362,7 +378,7 @@ object SendQueueRunner {
                 }
 
                 // Short pause between blocks of the same message narrative to guarantee ordering
-                if (blockIdx < sendableBlocks.lastIndex) {
+                if (blockIdx < recipientBlocks.lastIndex) {
                     val pause = blockDelayMs()
                     if (pause > 0L) delay(pause)
                 }
@@ -385,6 +401,13 @@ object SendQueueRunner {
             }
         }
 
-        emit(AppLocalization.strings.sendFinished(states.count { it.status == SendItemStatus.SENT }, states.size), false, SendBatchStage.FINISHED)
+        val sentCount = states.count { it.status == SendItemStatus.SENT }
+        val skippedCount = states.count { it.status == SendItemStatus.SKIPPED }
+        val finishLabel = if (skippedCount > 0) {
+            AppLocalization.strings.sendFinishedWithSkipped(sentCount, states.size, skippedCount)
+        } else {
+            AppLocalization.strings.sendFinished(sentCount, states.size)
+        }
+        emit(finishLabel, false, SendBatchStage.FINISHED)
     }
 }

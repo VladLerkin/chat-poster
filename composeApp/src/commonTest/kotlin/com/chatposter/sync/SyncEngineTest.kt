@@ -33,8 +33,8 @@ class SyncEngineTest {
                 SyncAudienceGroup("g3", "Друзья", "#F59E0B", updatedAt = 300L),
             ),
             recipients = listOf(
-                // Newer edit on Android -> remote must win
-                SyncRecipient("r1", "Иван Петров", "+79991112233", updatedAt = 250L),
+                // Newer edit on Android -> remote must win (including textOnly flag)
+                SyncRecipient("r1", "Иван Петров", "+79991112233", textOnly = true, updatedAt = 250L),
                 // Soft-deleted on Android -> deletion must propagate
                 SyncRecipient("r2", "Удалён на Android", "+79990000000", updatedAt = 300L, deletedAt = 300L),
                 // New contact added on Android
@@ -56,6 +56,8 @@ class SyncEngineTest {
         // Recipients: r1 updated from remote, r2 soft-deleted, r3 added
         assertEquals(3, merged.recipients.size)
         assertEquals("Иван Петров", merged.recipients.first { it.id == "r1" }.name)
+        assertEquals(true, merged.recipients.first { it.id == "r1" }.textOnly)
+        assertEquals(false, merged.recipients.first { it.id == "r3" }.textOnly)
         assertNotNull(merged.recipients.first { it.id == "r2" }.deletedAt)
         assertNull(merged.recipients.first { it.id == "r3" }.deletedAt)
 

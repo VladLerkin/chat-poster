@@ -428,7 +428,7 @@ fun ChatPosterApp(
                             repository.deleteAudienceGroup(groupId)
                             reloadData()
                         },
-                        onSaveRecipient = { id, name, phone, isGroup, profileId, notes, groupIds, channels ->
+                        onSaveRecipient = { id, name, phone, isGroup, profileId, notes, groupIds, channels, textOnly ->
                             repository.saveRecipient(
                                 id = id ?: ChatPosterRepository.newId(),
                                 name = name,
@@ -438,6 +438,7 @@ fun ChatPosterApp(
                                 notes = notes,
                                 groupIds = groupIds,
                                 channels = channels,
+                                textOnly = textOnly,
                             )
                             reloadData()
                         },
@@ -452,7 +453,7 @@ fun ChatPosterApp(
                         onDataChanged = { reloadData() },
                         preferTelegramForPlus7 = preferTelegramForPlus7,
                         onImportDeviceContacts = onImportDeviceContacts,
-                        onSaveRecipient = { id, name, phone, isGroup, profileId, notes, groupIds, channels ->
+                        onSaveRecipient = { id, name, phone, isGroup, profileId, notes, groupIds, channels, textOnly ->
                             repository.saveRecipient(
                                 id = id ?: ChatPosterRepository.newId(),
                                 name = name,
@@ -462,6 +463,7 @@ fun ChatPosterApp(
                                 notes = notes,
                                 groupIds = groupIds,
                                 channels = channels,
+                                textOnly = textOnly,
                             )
                             reloadData()
                         },
@@ -816,7 +818,10 @@ private fun ComposerScreen(
                         )
                         if (deliveryPlan.targets.isNotEmpty()) {
                             val previewList = deliveryPlan.targets.take(12)
-                                .joinToString(", ") { "[${it.platform.shortLabel}] ${it.recipient.name}" }
+                                .joinToString(", ") {
+                                    val suffix = if (it.recipient.textOnly) s.textOnlySuffix else ""
+                                    "[${it.platform.shortLabel}] ${it.recipient.name}$suffix"
+                                }
                             val more = if (deliveryPlan.targets.size > 12) s.composerAndMore(deliveryPlan.targets.size - 12) else ""
                             Text(
                                 text = s.composerWillSendTo("$previewList$more"),
@@ -1189,7 +1194,7 @@ private fun ComposerScreen(
                                 )
                             }
                         } else {
-                            val done = progress.sentCount + progress.failedCount
+                            val done = progress.sentCount + progress.skippedCount + progress.failedCount
                             val fraction = if (progress.items.isEmpty()) 0f else done.toFloat() / progress.items.size
                             LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
                         }
@@ -1199,11 +1204,15 @@ private fun ComposerScreen(
                                 SendItemStatus.PENDING -> "⏳"
                                 SendItemStatus.SENDING -> "📤"
                                 SendItemStatus.SENT -> "✅"
+                                SendItemStatus.SKIPPED -> "⏭️"
                                 SendItemStatus.FAILED -> "❌"
                             }
                             Text(
                                 text = buildString {
                                     append("$icon [${item.target.platform.shortLabel}] ${item.target.recipient.name}")
+                                    if (item.target.recipient.textOnly && item.status != SendItemStatus.SKIPPED) {
+                                        append(s.textOnlySuffix)
+                                    }
                                     if (item.error != null) append(" — ${item.error}")
                                 },
                                 style = MaterialTheme.typography.bodySmall,
@@ -1244,7 +1253,7 @@ private fun ComposerScreen(
                     if (activeProgress.stage == SendBatchStage.UPLOADING_MEDIA) {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     } else {
-                        val done = activeProgress.sentCount + activeProgress.failedCount
+                        val done = activeProgress.sentCount + activeProgress.skippedCount + activeProgress.failedCount
                         val fraction = if (activeProgress.items.isEmpty()) 0f else done.toFloat() / activeProgress.items.size
                         LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
                     }
@@ -1272,7 +1281,7 @@ private fun ComposerScreen(
                                     maxOf(p.totalUploadFiles, 1),
                                 )
                                 SendBatchStage.SENDING_MESSAGES -> s.sendBarSendingProgress(
-                                    p.sentCount + p.failedCount,
+                                    p.sentCount + p.skippedCount + p.failedCount,
                                     p.items.size,
                                 )
                                 SendBatchStage.FINISHED -> s.sendBarSending
@@ -1325,7 +1334,8 @@ private fun ComposerScreen(
                         )
                     }
                     for (t in deliveryPlan.targets.take(15)) {
-                        Text("• [${t.platform.shortLabel}] ${t.recipient.name}", style = MaterialTheme.typography.bodySmall)
+                        val suffix = if (t.recipient.textOnly) s.textOnlySuffix else ""
+                        Text("• [${t.platform.shortLabel}] ${t.recipient.name}$suffix", style = MaterialTheme.typography.bodySmall)
                     }
                     if (deliveryPlan.targets.size > 15) {
                         Text(s.confirmSendMore(deliveryPlan.targets.size - 15), style = MaterialTheme.typography.bodySmall)
@@ -1591,6 +1601,7 @@ private fun GroupsScreen(
         notes: String,
         groupIds: Set<String>,
         channels: Map<MessengerPlatform, Pair<Boolean, Boolean>>,
+        textOnly: Boolean,
     ) -> Unit,
 ) {
     val s = LocalStrings.current
@@ -1843,8 +1854,8 @@ private fun GroupsScreen(
             profiles = profiles,
             preferTelegramForPlus7 = preferTelegramForPlus7,
             onDismiss = { editingRecipient = null },
-            onSave = { name, phone, isGroup, profileId, notes, groupIds, channels ->
-                onSaveRecipient(rec.id, name, phone, isGroup, profileId, notes, groupIds, channels)
+            onSave = { name, phone, isGroup, profileId, notes, groupIds, channels, textOnly ->
+                onSaveRecipient(rec.id, name, phone, isGroup, profileId, notes, groupIds, channels, textOnly)
                 editingRecipient = null
             },
         )
@@ -1871,6 +1882,7 @@ private fun ContactsDirectoryScreen(
         notes: String,
         groupIds: Set<String>,
         channels: Map<MessengerPlatform, Pair<Boolean, Boolean>>,
+        textOnly: Boolean,
     ) -> Unit,
     onDeleteRecipient: (String) -> Unit,
 ) {
@@ -2089,7 +2101,7 @@ private fun ContactsDirectoryScreen(
             profiles = profiles,
             preferTelegramForPlus7 = preferTelegramForPlus7,
             onDismiss = { showAddRecipientDialog = false },
-            onSave = { name, phone, isGroup, profileId, notes, groupIds, channels ->
+            onSave = { name, phone, isGroup, profileId, notes, groupIds, channels, textOnly ->
                 onSaveRecipient(
                     editingRecipient?.id,
                     name,
@@ -2099,6 +2111,7 @@ private fun ContactsDirectoryScreen(
                     notes,
                     groupIds,
                     channels,
+                    textOnly,
                 )
                 showAddRecipientDialog = false
             },
@@ -2127,8 +2140,9 @@ private fun RecipientRowCard(
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 val kindTag = if (recipient.isGroup) s.groupChatBadge else ""
+                val textOnlyTag = if (recipient.textOnly) s.textOnlyBadge else ""
                 Text(
-                    text = "$kindTag${recipient.name}",
+                    text = "$kindTag$textOnlyTag${recipient.name}",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -2413,12 +2427,14 @@ private fun RecipientEditorDialog(
         notes: String,
         groupIds: Set<String>,
         channels: Map<MessengerPlatform, Pair<Boolean, Boolean>>,
+        textOnly: Boolean,
     ) -> Unit,
 ) {
     val s = LocalStrings.current
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var phone by remember { mutableStateOf(initial?.phoneE164 ?: "") }
     var isGroup by remember { mutableStateOf(initial?.isGroup ?: false) }
+    var textOnly by remember { mutableStateOf(initial?.textOnly ?: false) }
     var selectedProfileId by remember { mutableStateOf(initial?.preferenceProfileId) }
     var selectedGroups by remember { mutableStateOf(initial?.groupIds ?: emptySet()) }
 
@@ -2465,6 +2481,21 @@ private fun RecipientEditorDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = isGroup, onCheckedChange = { isGroup = it })
                     Text(s.isGroupChatLabel)
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = textOnly, onCheckedChange = { textOnly = it })
+                        Text(s.textOnlyLabel)
+                    }
+                    if (textOnly) {
+                        Text(
+                            text = s.textOnlyHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 12.dp),
+                        )
+                    }
                 }
 
                 Text(s.preferenceProfileSectionTitle, style = MaterialTheme.typography.labelLarge)
@@ -2554,6 +2585,7 @@ private fun RecipientEditorDialog(
                                 MessengerPlatform.WHATSAPP to (waAvailable to waEnabled),
                                 MessengerPlatform.MAX to (maxAvailable to maxEnabled),
                             ),
+                            textOnly,
                         )
                     }
                 },

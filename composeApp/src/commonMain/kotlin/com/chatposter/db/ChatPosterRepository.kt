@@ -216,6 +216,7 @@ class ChatPosterRepository(
                 channels = channelsByRecipient[row.id].orEmpty(),
                 groupIds = groupsByRecipient[row.id].orEmpty(),
                 updatedAt = row.updated_at,
+                textOnly = row.text_only != 0L,
             )
         }
     }
@@ -229,6 +230,7 @@ class ChatPosterRepository(
         notes: String = "",
         groupIds: Set<String>,
         channels: Map<MessengerPlatform, Pair<Boolean, Boolean>>, // platform -> (isAvailable, isEnabled)
+        textOnly: Boolean = false,
     ): String {
         val now = nowMillis()
         val normalizedPhone = phoneE164?.trim()?.takeIf { it.isNotEmpty() }
@@ -241,6 +243,7 @@ class ChatPosterRepository(
                 is_group = if (isGroup) 1L else 0L,
                 preference_profile_id = preferenceProfileId,
                 notes = notes.trim(),
+                text_only = if (textOnly) 1L else 0L,
                 updated_at = now,
                 deleted_at = null,
             )
@@ -333,6 +336,7 @@ class ChatPosterRepository(
                             is_group = if (matched.isGroup) 1L else 0L,
                             preference_profile_id = matched.preferenceProfileId,
                             notes = matched.notes,
+                            text_only = if (matched.textOnly) 1L else 0L,
                             updated_at = now,
                             deleted_at = null,
                         )
@@ -347,6 +351,7 @@ class ChatPosterRepository(
                         is_group = if (chat.isGroup) 1L else 0L,
                         preference_profile_id = null,
                         notes = "",
+                        text_only = 0L,
                         updated_at = now,
                         deleted_at = null,
                     )
@@ -393,6 +398,7 @@ class ChatPosterRepository(
                     is_group = 0L,
                     preference_profile_id = null,
                     notes = "",
+                    text_only = 0L,
                     updated_at = now,
                     deleted_at = null,
                 )
@@ -478,6 +484,7 @@ class ChatPosterRepository(
                 isGroup = r.is_group != 0L,
                 preferenceProfileId = r.preference_profile_id,
                 notes = r.notes,
+                textOnly = r.text_only != 0L,
                 updatedAt = r.updated_at,
                 deletedAt = r.deleted_at,
             )
@@ -533,6 +540,7 @@ class ChatPosterRepository(
                     is_group = if (r.isGroup) 1L else 0L,
                     preference_profile_id = r.preferenceProfileId,
                     notes = r.notes,
+                    text_only = if (r.textOnly) 1L else 0L,
                     updated_at = r.updatedAt,
                     deleted_at = r.deletedAt,
                 )

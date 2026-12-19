@@ -53,6 +53,7 @@ data class Recipient(
     val channels: Map<MessengerPlatform, RecipientChannel>,
     val groupIds: Set<String>,
     val updatedAt: Long,
+    val textOnly: Boolean = false,
 ) {
     /**
      * Domain rule: if a phone number is present and does NOT start with +7,
@@ -284,6 +285,11 @@ fun List<PostBlock>.allAttachments(): List<MediaAttachment> =
         .distinctBy { it.localPath }
 
 fun List<PostBlock>.hasSendableContent(): Boolean = nonEmptyBlocks().isNotEmpty()
+
+fun List<PostBlock>.blocksForRecipient(recipient: Recipient): List<PostBlock> =
+    nonEmptyBlocks().filter { block ->
+        !recipient.textOnly || block is PostBlock.Text
+    }
 
 data class DeliveryTarget(
     val recipient: Recipient,

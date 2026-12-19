@@ -1,6 +1,6 @@
 [versions]
-app-version = "1.0.23"
-app-versionCode = "24"
+app-version = "1.0.24"
+app-versionCode = "25"
 java = "25"
 agp = "9.5.3"
 android-compileSdk = "37"
