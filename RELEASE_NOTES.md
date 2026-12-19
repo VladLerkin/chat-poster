@@ -4,7 +4,11 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (December 2026)
 
-**v1.0.24** (2026-12-19) — Current release
+**v1.0.25** (2026-12-19) — Current release
+
+* **Dependency Updates:** Upgraded Go module `github.com/coder/websocket` (`v1.8.16` → `v1.8.17`) in `messenger-core/go.mod` and AndroidX `activity-compose` (`1.13.0` → `1.13.1`) in `gradle/libs.versions.toml`.
+
+**v1.0.24** (2026-12-19)
 
 * **Text-Only Mode per Contact (No Media):** Added a **“Text only (no photos or videos)”** / **«Только текст (без фото и видео)»** toggle to the contact editor (`RecipientEditorDialog`) with a `[Text only]` badge in contact lists and a `(text only)` indicator in the broadcast preview and confirmation dialog.
 * **Smart Media Filtering & Skipping in `SendQueueRunner`:** Media blocks (`PostBlock.Media`) are automatically skipped for text-only recipients while text blocks are delivered in order. Platforms whose targets are all text-only skip media uploads entirely, and media-only posts cleanly mark text-only recipients as `SKIPPED` (`⏭️`) rather than failing.
