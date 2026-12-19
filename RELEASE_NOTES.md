@@ -4,7 +4,11 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (December 2026)
 
-**v1.0.25** (2026-12-19) — Current release
+**v1.0.26** (2026-12-19) — Current release
+
+* **CI & Release Reliability:** Pinned GitHub Actions macOS build runners from `macos-latest` to `macos-15` in `.github/workflows/ci.yml` and `.github/workflows/release.yml` to avoid runner queue starvation.
+
+**v1.0.25** (2026-12-19)
 
 * **Dependency Updates:** Upgraded Go module `github.com/coder/websocket` (`v1.8.16` → `v1.8.17`) in `messenger-core/go.mod` and AndroidX `activity-compose` (`1.13.0` → `1.13.1`) in `gradle/libs.versions.toml`.
 
