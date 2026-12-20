@@ -4,7 +4,14 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (December 2026)
 
-**v1.0.26** (2026-12-19) — Current release
+**v1.0.27** (2026-12-20) — Current release
+
+* **Live Connection Testing (WhatsApp, Telegram, MAX):** Added a `test_connection` RPC method in `messenger-core` (`engine.go`, `whatsapp`, `telegram`, `max`) and **Test connection** / **Test all** buttons on the **Connections** tab (`ChatPosterApp.kt`) that perform live server round-trip checks with latency reporting and automatic one-shot reconnect for stale WhatsApp/MAX sockets.
+* **Per-Messenger Broadcast Filter:** Added platform filter chips (**Telegram / WhatsApp / MAX** with live per-platform recipient counts) below group selection in `ComposerScreen`, wired into `DeliveryPlanner.buildPlan(..., allowedPlatforms)` so a group broadcast can target only selected messengers.
+* **Persistent Send Progress & Top-Level Retry for Failed Recipients:** Hoisted `sendProgress` and send execution scope to `ChatPosterApp` so broadcast results and failed items survive tab switches (e.g. checking Connections), and placed the **Retry failed (N)** button prominently at the top of the progress card.
+* **WhatsApp Video Upload Reliability:** Increased the Go engine `upload_media` timeout from 90 seconds to 5 minutes (`engine.go`) and added an automatic reconnect-and-retry fallback in `whatsapp.Connector.UploadMedia` when a mobile socket goes stale.
+
+**v1.0.26** (2026-12-19)
 
 * **CI & Release Reliability:** Pinned GitHub Actions macOS build runners from `macos-latest` to `macos-15` in `.github/workflows/ci.yml` and `.github/workflows/release.yml` to avoid runner queue starvation.
 

@@ -16,8 +16,9 @@ object DeliveryPlanner {
         selectedGroupIds: Set<String>,
         allRecipients: List<Recipient>,
         profilesById: Map<String, PreferenceProfile>,
+        allowedPlatforms: Set<MessengerPlatform> = MessengerPlatform.entries.toSet(),
     ): DeliveryPlan {
-        if (selectedGroupIds.isEmpty()) {
+        if (selectedGroupIds.isEmpty() || allowedPlatforms.isEmpty()) {
             return DeliveryPlan(emptyList(), emptyList())
         }
 
@@ -32,6 +33,7 @@ object DeliveryPlanner {
         for (recipient in matchedRecipients) {
             val profile = recipient.preferenceProfileId?.let { profilesById[it] }
             val chosenPlatforms = resolvePlatformsForRecipient(recipient, profile)
+                .filter { it in allowedPlatforms }
 
             val recipientTargets = chosenPlatforms.mapNotNull { platform ->
                 val ch = recipient.channels[platform] ?: return@mapNotNull null

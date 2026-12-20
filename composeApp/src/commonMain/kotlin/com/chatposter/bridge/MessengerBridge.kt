@@ -43,8 +43,19 @@ data class UploadedMedia(
     @SerialName("is_video") val isVideo: Boolean = false,
 )
 
+@Serializable
+data class ConnectionTestResult(
+    val platform: MessengerPlatform,
+    val ok: Boolean,
+    @SerialName("latency_ms") val latencyMs: Long = 0,
+    val user: String = "",
+    val details: String = "",
+    val error: String = "",
+)
+
 interface MessengerBridge {
     suspend fun getStatus(): Result<EngineStatus>
+    suspend fun testConnection(platform: MessengerPlatform): Result<ConnectionTestResult>
     suspend fun startWhatsAppLogin(): Result<String>
     suspend fun pairWhatsAppByPhone(phone: String): Result<String>
     suspend fun startTelegramLogin(apiId: Int, apiHash: String, phone: String): Result<Unit>

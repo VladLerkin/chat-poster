@@ -173,6 +173,8 @@ class DomainLogicTest {
         private var uploadSeq = 0
 
         override suspend fun getStatus(): Result<EngineStatus> = error("unused")
+        override suspend fun testConnection(platform: MessengerPlatform): Result<com.chatposter.bridge.ConnectionTestResult> =
+            Result.success(com.chatposter.bridge.ConnectionTestResult(platform = platform, ok = true, latencyMs = 10))
         override suspend fun startWhatsAppLogin(): Result<String> = error("unused")
         override suspend fun pairWhatsAppByPhone(phone: String): Result<String> = error("unused")
         override suspend fun startTelegramLogin(apiId: Int, apiHash: String, phone: String): Result<Unit> = error("unused")
@@ -708,5 +710,56 @@ class DomainLogicTest {
         assertEquals(0, lastProgress?.failedCount)
         assertEquals(SendItemStatus.SENT, lastProgress?.items?.get(0)?.status)
         assertEquals(SendItemStatus.SKIPPED, lastProgress?.items?.get(1)?.status)
+    }
+
+    @Test
+    fun deliveryPlannerFiltersByAllowedPlatforms() {
+        val tgChannel = RecipientChannel("c1", "r1", MessengerPlatform.TELEGRAM, "tg-1", "@alice", isAvailable = true, isEnabled = true, updatedAt = 1L)
+        val waChannel = RecipientChannel("c2", "r1", MessengerPlatform.WHATSAPP, "79990001122@s.whatsapp.net", "+79990001122", isAvailable = true, isEnabled = true, updatedAt = 1L)
+        val maxChannel = RecipientChannel("c3", "r2", MessengerPlatform.MAX, "max-2", "+79990003344", isAvailable = true, isEnabled = true, updatedAt = 1L)
+
+        val r1 = Recipient(
+            id = "r1",
+            name = "Alice",
+            phoneE164 = "+79990001122",
+            isGroup = false,
+            preferenceProfileId = null,
+            notes = "",
+            channels = mapOf(MessengerPlatform.TELEGRAM to tgChannel, MessengerPlatform.WHATSAPP to waChannel),
+            groupIds = setOf("g1"),
+            updatedAt = 1L,
+        )
+        val r2 = Recipient(
+            id = "r2",
+            name = "Bob",
+            phoneE164 = "+79990003344",
+            isGroup = false,
+            preferenceProfileId = null,
+            notes = "",
+            channels = mapOf(MessengerPlatform.MAX to maxChannel),
+            groupIds = setOf("g1"),
+            updatedAt = 1L,
+        )
+
+        val waOnly = DeliveryPlanner.buildPlan(
+            selectedGroupIds = setOf("g1"),
+            allRecipients = listOf(r1, r2),
+            profilesById = emptyMap(),
+            allowedPlatforms = setOf(MessengerPlatform.WHATSAPP),
+        )
+        assertEquals(1, waOnly.targets.size)
+        assertEquals(MessengerPlatform.WHATSAPP, waOnly.targets.single().platform)
+        assertEquals("r1", waOnly.targets.single().recipient.id)
+        assertEquals(listOf("r2"), waOnly.skippedRecipients.map { it.id })
+
+        val maxOnly = DeliveryPlanner.buildPlan(
+            selectedGroupIds = setOf("g1"),
+            allRecipients = listOf(r1, r2),
+            profilesById = emptyMap(),
+            allowedPlatforms = setOf(MessengerPlatform.MAX),
+        )
+        assertEquals(1, maxOnly.targets.size)
+        assertEquals(MessengerPlatform.MAX, maxOnly.targets.single().platform)
+        assertEquals("r2", maxOnly.targets.single().recipient.id)
     }
 }

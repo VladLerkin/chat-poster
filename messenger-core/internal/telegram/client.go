@@ -74,6 +74,46 @@ func (c *Connector) Status() (state, user string) {
 	return c.status, c.userLabel
 }
 
+// TestConnection performs a live Auth().Status RPC check against Telegram servers.
+func (c *Connector) TestConnection(ctx context.Context) protocol.ConnectionTestResult {
+	start := time.Now()
+	res := protocol.ConnectionTestResult{
+		Platform: protocol.PlatformTelegram,
+	}
+
+	c.mu.RLock()
+	cli := c.client
+	connected := c.status == "CONNECTED"
+	c.mu.RUnlock()
+
+	if cli == nil || !connected {
+		res.LatencyMs = time.Since(start).Milliseconds()
+		res.Error = "Telegram не подключён"
+		return res
+	}
+
+	st, err := cli.Auth().Status(ctx)
+	res.LatencyMs = time.Since(start).Milliseconds()
+	if err != nil {
+		res.Error = fmt.Sprintf("Telegram ping: %v", err)
+		return res
+	}
+	if !st.Authorized {
+		c.mu.Lock()
+		c.status = "DISCONNECTED"
+		c.mu.Unlock()
+		res.Error = "Сессия Telegram не авторизована"
+		return res
+	}
+
+	c.setConnectedUser(st.User)
+	c.mu.RLock()
+	res.User = c.userLabel
+	c.mu.RUnlock()
+	res.OK = true
+	return res
+}
+
 func (c *Connector) tryRestoreSession() error {
 	raw, err := os.ReadFile(c.configPath())
 	if err != nil {

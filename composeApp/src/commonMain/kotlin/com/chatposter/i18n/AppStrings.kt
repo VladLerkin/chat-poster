@@ -282,6 +282,23 @@ data class AppStrings(
         else -> profile.name
     }
 
+    private val isRussian: Boolean get() = this === Russian
+
+    val testConnectionButton: String
+        get() = if (isRussian) "Проверить связь" else "Test connection"
+    val testAllConnectionsButton: String
+        get() = if (isRussian) "Проверить все" else "Test all"
+    val testingConnectionEllipsis: String
+        get() = if (isRussian) "Проверяю..." else "Testing..."
+    val composerPlatformFilterLabel: String
+        get() = if (isRussian) "Мессенджеры для рассылки:" else "Channels to send to:"
+
+    fun connectionTestOk(latencyMs: Long): String =
+        if (isRussian) "✅ Связь работает ($latencyMs мс)" else "✅ Connection OK ($latencyMs ms)"
+
+    fun connectionTestFailed(error: String): String =
+        if (isRussian) "❌ Нет связи: $error" else "❌ Connection failed: $error"
+
     companion object {
         fun forLanguage(language: AppLanguage): AppStrings = when (language) {
             AppLanguage.RU -> Russian

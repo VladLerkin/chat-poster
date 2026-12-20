@@ -172,6 +172,9 @@ class DesktopGoBridge(
 
     override suspend fun getStatus(): Result<EngineStatus> = call("status")
 
+    override suspend fun testConnection(platform: MessengerPlatform): Result<ConnectionTestResult> =
+        call("test_connection", json.encodeToJsonElement(PlatformPayload(platform)))
+
     override suspend fun startWhatsAppLogin(): Result<String> =
         call<QrResponse>("wa_start_login").map { it.qrPngBase64 }
 

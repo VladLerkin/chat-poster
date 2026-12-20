@@ -54,6 +54,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -99,6 +100,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.chatposter.bridge.ConnectionTestResult
 import com.chatposter.bridge.EngineStatus
 import com.chatposter.bridge.MessengerBridge
 import com.chatposter.db.ChatPosterRepository
@@ -194,6 +196,8 @@ fun ChatPosterApp(
 
     var activeTab by remember { mutableStateOf(AppTab.COMPOSER) }
     var preselectedGroupIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectedPlatforms by remember { mutableStateOf(MessengerPlatform.entries.toSet()) }
+    var sendProgress by remember { mutableStateOf<SendBatchProgress?>(null) }
     var postBlocks by remember {
         mutableStateOf<List<PostBlock>>(listOf(PostBlock.Text(id = ChatPosterRepository.newId())))
     }
@@ -396,6 +400,11 @@ fun ChatPosterApp(
                         profiles = profiles,
                         selectedGroupIds = preselectedGroupIds,
                         onSelectedGroupIdsChange = { preselectedGroupIds = it },
+                        selectedPlatforms = selectedPlatforms,
+                        onSelectedPlatformsChange = { selectedPlatforms = it },
+                        sendProgress = sendProgress,
+                        onSendProgressChange = { sendProgress = it },
+                        sendScope = appScope,
                         blocks = postBlocks,
                         onBlocksChange = { postBlocks = it },
                         uploadedMediaCache = uploadedMediaCache,
@@ -641,6 +650,11 @@ private fun ComposerScreen(
     profiles: List<PreferenceProfile>,
     selectedGroupIds: Set<String>,
     onSelectedGroupIdsChange: (Set<String>) -> Unit,
+    selectedPlatforms: Set<MessengerPlatform>,
+    onSelectedPlatformsChange: (Set<MessengerPlatform>) -> Unit,
+    sendProgress: SendBatchProgress?,
+    onSendProgressChange: (SendBatchProgress?) -> Unit,
+    sendScope: kotlinx.coroutines.CoroutineScope,
     blocks: List<PostBlock>,
     onBlocksChange: (List<PostBlock>) -> Unit,
     uploadedMediaCache: PostMediaUploadCache,
@@ -650,11 +664,9 @@ private fun ComposerScreen(
     onPickMediaAsync: (((List<MediaAttachment>) -> Unit) -> Unit)?,
 ) {
     val s = LocalStrings.current
-    val scope = rememberCoroutineScope()
     var emojiPickerBlockId by remember { mutableStateOf<String?>(null) }
     var textFieldsById by remember { mutableStateOf<Map<String, TextFieldValue>>(emptyMap()) }
     var previewPlatformIndex by remember { mutableStateOf(0) }
-    var sendProgress by remember { mutableStateOf<SendBatchProgress?>(null) }
     var showConfirmSendDialog by remember { mutableStateOf(false) }
     var previewAttachment by remember { mutableStateOf<Pair<String, MediaAttachment>?>(null) }
 
@@ -740,8 +752,11 @@ private fun ComposerScreen(
     }
 
     val profilesById = remember(profiles) { profiles.associateBy { it.id } }
-    val deliveryPlan = remember(selectedGroupIds, recipients, profilesById) {
+    val unfilteredPlan = remember(selectedGroupIds, recipients, profilesById) {
         DeliveryPlanner.buildPlan(selectedGroupIds, recipients, profilesById)
+    }
+    val deliveryPlan = remember(selectedGroupIds, recipients, profilesById, selectedPlatforms) {
+        DeliveryPlanner.buildPlan(selectedGroupIds, recipients, profilesById, allowedPlatforms = selectedPlatforms)
     }
 
     val isSending = sendProgress?.isRunning == true
@@ -795,6 +810,36 @@ private fun ComposerScreen(
             }
 
             if (selectedGroupIds.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        s.composerPlatformFilterLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        for (platform in MessengerPlatform.entries) {
+                            val selected = platform in selectedPlatforms
+                            val countInGroup = unfilteredPlan.countByPlatform[platform] ?: 0
+                            FilterChip(
+                                selected = selected,
+                                enabled = !isSending,
+                                onClick = {
+                                    val updated = if (selected) {
+                                        selectedPlatforms - platform
+                                    } else {
+                                        selectedPlatforms + platform
+                                    }
+                                    onSelectedPlatformsChange(updated)
+                                },
+                                label = { Text("${platform.label} ($countInGroup)") },
+                            )
+                        }
+                    }
+                }
+
                 Card(
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -1179,6 +1224,28 @@ private fun ComposerScreen(
 
                         Text(progress.phaseLabel, fontWeight = FontWeight.Medium)
 
+                        if (!progress.isRunning && progress.failedCount > 0) {
+                            Button(
+                                onClick = {
+                                    val failedTargets = progress.items
+                                        .filter { it.status == SendItemStatus.FAILED }
+                                        .map { it.target }
+                                    sendScope.launch {
+                                        SendQueueRunner.run(
+                                            targets = failedTargets,
+                                            blocks = sendableBlocks,
+                                            bridge = bridge,
+                                            repository = repository,
+                                            onProgress = onSendProgressChange,
+                                            uploadedMediaCache = uploadedMediaCache,
+                                        )
+                                    }
+                                },
+                            ) {
+                                Text(s.retryFailedButton(progress.failedCount))
+                            }
+                        }
+
                         if (progress.stage == SendBatchStage.UPLOADING_MEDIA) {
                             Text(
                                 text = s.sendUploadingMediaHint,
@@ -1225,13 +1292,13 @@ private fun ComposerScreen(
                                     val failedTargets = progress.items
                                         .filter { it.status == SendItemStatus.FAILED }
                                         .map { it.target }
-                                    scope.launch {
+                                    sendScope.launch {
                                         SendQueueRunner.run(
                                             targets = failedTargets,
                                             blocks = sendableBlocks,
                                             bridge = bridge,
                                             repository = repository,
-                                            onProgress = { sendProgress = it },
+                                            onProgress = onSendProgressChange,
                                             uploadedMediaCache = uploadedMediaCache,
                                         )
                                     }
@@ -1345,13 +1412,13 @@ private fun ComposerScreen(
             confirmButton = {
                 Button(onClick = {
                     showConfirmSendDialog = false
-                    scope.launch {
+                    sendScope.launch {
                         SendQueueRunner.run(
                             targets = deliveryPlan.targets,
                             blocks = sendableBlocks,
                             bridge = bridge,
                             repository = repository,
-                            onProgress = { sendProgress = it },
+                            onProgress = onSendProgressChange,
                             uploadedMediaCache = uploadedMediaCache,
                         )
                     }
@@ -2674,12 +2741,36 @@ private fun ConnectionsScreen(
     var maxIsError by remember { mutableStateOf(false) }
     var maxBusy by remember { mutableStateOf(false) }
 
+    // Live connection test state per platform
+    var testingPlatforms by remember { mutableStateOf<Set<MessengerPlatform>>(emptySet()) }
+    var testResults by remember { mutableStateOf<Map<MessengerPlatform, ConnectionTestResult>>(emptyMap()) }
+
     fun refresh() {
         scope.launch {
             errorText = null
             bridge.getStatus()
                 .onSuccess { status = it }
                 .onFailure { errorText = it.message ?: it.toString() }
+        }
+    }
+
+    fun runConnectionTest(platform: MessengerPlatform) {
+        if (platform in testingPlatforms) return
+        scope.launch {
+            testingPlatforms = testingPlatforms + platform
+            val result = bridge.testConnection(platform).fold(
+                onSuccess = { it },
+                onFailure = {
+                    ConnectionTestResult(
+                        platform = platform,
+                        ok = false,
+                        error = it.message ?: it.toString(),
+                    )
+                },
+            )
+            testResults = testResults + (platform to result)
+            testingPlatforms = testingPlatforms - platform
+            bridge.getStatus().onSuccess { status = it }
         }
     }
 
@@ -2713,10 +2804,26 @@ private fun ConnectionsScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(s.connectionsTitle, style = MaterialTheme.typography.titleMedium)
-            OutlinedButton(onClick = { refresh() }) {
-                Icon(Icons.Default.Refresh, contentDescription = null)
-                Spacer(Modifier.width(6.dp))
-                Text(s.refreshButton)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    enabled = testingPlatforms.isEmpty(),
+                    onClick = {
+                        val connected = MessengerPlatform.entries.filter {
+                            status?.platforms?.get(it) == "CONNECTED"
+                        }
+                        val toTest = connected.ifEmpty { MessengerPlatform.entries }
+                        for (p in toTest) {
+                            runConnectionTest(p)
+                        }
+                    },
+                ) {
+                    Text(if (testingPlatforms.isNotEmpty()) s.testingConnectionEllipsis else s.testAllConnectionsButton)
+                }
+                OutlinedButton(onClick = { refresh() }) {
+                    Icon(Icons.Default.Refresh, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(s.refreshButton)
+                }
             }
         }
 
@@ -2858,19 +2965,37 @@ private fun ConnectionsScreen(
                 }
 
                 if (waState == "CONNECTED") {
-                    OutlinedButton(onClick = {
-                        scope.launch {
-                            bridge.logout(MessengerPlatform.WHATSAPP)
-                                .onSuccess {
-                                    onPlatformLoggedOut(MessengerPlatform.WHATSAPP)
-                                    waIsError = false
-                                    waFeedback = s.waDisconnected
-                                    refresh()
-                                }
-                                .onFailure { waIsError = true; waFeedback = s.errorPrefix(it.message.orEmpty()) }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilledTonalButton(
+                            enabled = MessengerPlatform.WHATSAPP !in testingPlatforms,
+                            onClick = { runConnectionTest(MessengerPlatform.WHATSAPP) },
+                        ) {
+                            Text(
+                                if (MessengerPlatform.WHATSAPP in testingPlatforms) {
+                                    s.testingConnectionEllipsis
+                                } else {
+                                    s.testConnectionButton
+                                },
+                            )
                         }
-                    }) {
-                        Text(s.disconnectWhatsApp)
+                        OutlinedButton(onClick = {
+                            scope.launch {
+                                bridge.logout(MessengerPlatform.WHATSAPP)
+                                    .onSuccess {
+                                        onPlatformLoggedOut(MessengerPlatform.WHATSAPP)
+                                        testResults = testResults - MessengerPlatform.WHATSAPP
+                                        waIsError = false
+                                        waFeedback = s.waDisconnected
+                                        refresh()
+                                    }
+                                    .onFailure { waIsError = true; waFeedback = s.errorPrefix(it.message.orEmpty()) }
+                            }
+                        }) {
+                            Text(s.disconnectWhatsApp)
+                        }
                     }
                 } else {
                     Text(
@@ -2989,6 +3114,14 @@ private fun ConnectionsScreen(
                         )
                     }
                 }
+
+                testResults[MessengerPlatform.WHATSAPP]?.let { res ->
+                    Text(
+                        text = if (res.ok) s.connectionTestOk(res.latencyMs) else s.connectionTestFailed(res.error),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (res.ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    )
+                }
             }
         }
 
@@ -3010,18 +3143,36 @@ private fun ConnectionsScreen(
                 }
 
                 if (tgState == "CONNECTED") {
-                    OutlinedButton(onClick = {
-                        scope.launch {
-                            bridge.logout(MessengerPlatform.TELEGRAM)
-                                .onSuccess {
-                                    onPlatformLoggedOut(MessengerPlatform.TELEGRAM)
-                                    infoText = s.tgDisconnected
-                                    refresh()
-                                }
-                                .onFailure { errorText = it.message }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilledTonalButton(
+                            enabled = MessengerPlatform.TELEGRAM !in testingPlatforms,
+                            onClick = { runConnectionTest(MessengerPlatform.TELEGRAM) },
+                        ) {
+                            Text(
+                                if (MessengerPlatform.TELEGRAM in testingPlatforms) {
+                                    s.testingConnectionEllipsis
+                                } else {
+                                    s.testConnectionButton
+                                },
+                            )
                         }
-                    }) {
-                        Text(s.disconnectTelegram)
+                        OutlinedButton(onClick = {
+                            scope.launch {
+                                bridge.logout(MessengerPlatform.TELEGRAM)
+                                    .onSuccess {
+                                        onPlatformLoggedOut(MessengerPlatform.TELEGRAM)
+                                        testResults = testResults - MessengerPlatform.TELEGRAM
+                                        infoText = s.tgDisconnected
+                                        refresh()
+                                    }
+                                    .onFailure { errorText = it.message }
+                            }
+                        }) {
+                            Text(s.disconnectTelegram)
+                        }
                     }
                 } else {
                     Text(
@@ -3102,6 +3253,14 @@ private fun ConnectionsScreen(
                         }
                     }
                 }
+
+                testResults[MessengerPlatform.TELEGRAM]?.let { res ->
+                    Text(
+                        text = if (res.ok) s.connectionTestOk(res.latencyMs) else s.connectionTestFailed(res.error),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (res.ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    )
+                }
             }
         }
 
@@ -3124,19 +3283,37 @@ private fun ConnectionsScreen(
                 }
 
                 if (maxState == "CONNECTED") {
-                    OutlinedButton(onClick = {
-                        scope.launch {
-                            bridge.logout(MessengerPlatform.MAX)
-                                .onSuccess {
-                                    onPlatformLoggedOut(MessengerPlatform.MAX)
-                                    maxIsError = false
-                                    maxFeedback = s.maxDisconnected
-                                    refresh()
-                                }
-                                .onFailure { maxIsError = true; maxFeedback = s.maxErrorPrefix(it.message.orEmpty()) }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilledTonalButton(
+                            enabled = MessengerPlatform.MAX !in testingPlatforms,
+                            onClick = { runConnectionTest(MessengerPlatform.MAX) },
+                        ) {
+                            Text(
+                                if (MessengerPlatform.MAX in testingPlatforms) {
+                                    s.testingConnectionEllipsis
+                                } else {
+                                    s.testConnectionButton
+                                },
+                            )
                         }
-                    }) {
-                        Text(s.disconnectMax)
+                        OutlinedButton(onClick = {
+                            scope.launch {
+                                bridge.logout(MessengerPlatform.MAX)
+                                    .onSuccess {
+                                        onPlatformLoggedOut(MessengerPlatform.MAX)
+                                        testResults = testResults - MessengerPlatform.MAX
+                                        maxIsError = false
+                                        maxFeedback = s.maxDisconnected
+                                        refresh()
+                                    }
+                                    .onFailure { maxIsError = true; maxFeedback = s.maxErrorPrefix(it.message.orEmpty()) }
+                            }
+                        }) {
+                            Text(s.disconnectMax)
+                        }
                     }
                 } else {
                     Text(
@@ -3201,6 +3378,14 @@ private fun ConnectionsScreen(
                             },
                         )
                     }
+                }
+
+                testResults[MessengerPlatform.MAX]?.let { res ->
+                    Text(
+                        text = if (res.ok) s.connectionTestOk(res.latencyMs) else s.connectionTestFailed(res.error),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (res.ok) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    )
                 }
             }
         }

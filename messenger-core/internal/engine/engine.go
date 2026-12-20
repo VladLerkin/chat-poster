@@ -43,7 +43,14 @@ func (e *Engine) HandleJSON(raw []byte) []byte {
 }
 
 func (e *Engine) dispatch(req protocol.Request) protocol.Response {
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	timeout := 90 * time.Second
+	switch req.Method {
+	case "upload_media":
+		timeout = 5 * time.Minute
+	case "test_connection":
+		timeout = 25 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
 	switch req.Method {
@@ -55,7 +62,7 @@ func (e *Engine) dispatch(req protocol.Request) protocol.Response {
 		tgState, tgUser := e.tg.Status()
 		mxState, mxQR, mxQRLink, mxUser := e.mx.Status()
 		return okResp(protocol.StatusData{
-			EngineVersion: "1.0.26",
+			EngineVersion: "1.0.27",
 			Platforms: map[protocol.Platform]string{
 				protocol.PlatformTelegram: tgState,
 				protocol.PlatformWhatsApp: waState,
@@ -134,6 +141,22 @@ func (e *Engine) dispatch(req protocol.Request) protocol.Response {
 			return errResp(err)
 		}
 		return okResp(map[string]string{"status": "connected"})
+
+	case "test_connection":
+		var payload protocol.PlatformPayload
+		if err := json.Unmarshal(req.Payload, &payload); err != nil {
+			return errResp(err)
+		}
+		switch payload.Platform {
+		case protocol.PlatformWhatsApp:
+			return okResp(e.wa.TestConnection(ctx))
+		case protocol.PlatformTelegram:
+			return okResp(e.tg.TestConnection(ctx))
+		case protocol.PlatformMax:
+			return okResp(e.mx.TestConnection(ctx))
+		default:
+			return errResp(fmt.Errorf("неизвестная платформа: %s", payload.Platform))
+		}
 
 	case "logout":
 		var payload protocol.PlatformPayload

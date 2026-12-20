@@ -110,6 +110,54 @@ func (c *Connector) Status() (state, qrBase64, qrLink, user string) {
 	return c.status, c.qrPngBase64, c.qrLink, c.sess.UserLabel
 }
 
+// TestConnection verifies MAX WebSocket connectivity with an interactive ping,
+// reconnecting once if the socket went stale.
+func (c *Connector) TestConnection(ctx context.Context) protocol.ConnectionTestResult {
+	start := time.Now()
+	res := protocol.ConnectionTestResult{
+		Platform: protocol.PlatformMax,
+	}
+
+	if err := c.ensureConnected(ctx); err != nil {
+		res.LatencyMs = time.Since(start).Milliseconds()
+		res.Error = err.Error()
+		return res
+	}
+
+	if _, err := c.call(ctx, opPing, map[string]any{"interactive": true}); err != nil {
+		// Reconnect once if the WebSocket became half-open.
+		c.mu.Lock()
+		conn := c.conn
+		cancel := c.cancelRun
+		c.conn = nil
+		c.cancelRun = nil
+		c.mu.Unlock()
+		if cancel != nil {
+			cancel()
+		}
+		if conn != nil {
+			_ = conn.Close(websocket.StatusNormalClosure, "reconnect")
+		}
+		if recErr := c.connectAndSync(ctx); recErr != nil {
+			res.LatencyMs = time.Since(start).Milliseconds()
+			res.Error = fmt.Sprintf("%v (reconnect: %v)", err, recErr)
+			return res
+		}
+		if _, err2 := c.call(ctx, opPing, map[string]any{"interactive": true}); err2 != nil {
+			res.LatencyMs = time.Since(start).Milliseconds()
+			res.Error = err2.Error()
+			return res
+		}
+	}
+
+	c.mu.RLock()
+	res.User = c.sess.UserLabel
+	c.mu.RUnlock()
+	res.OK = true
+	res.LatencyMs = time.Since(start).Milliseconds()
+	return res
+}
+
 func (c *Connector) saveSessionLocked() {
 	_ = os.MkdirAll(c.dataDir, 0o755)
 	b, _ := json.MarshalIndent(c.sess, "", "  ")

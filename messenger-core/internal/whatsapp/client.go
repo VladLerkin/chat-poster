@@ -135,6 +135,70 @@ func (c *Connector) Status() (state, qrBase64, pairingCode, user string) {
 	return c.status, c.qrPngBase64, c.pairingCode, c.userLabel
 }
 
+// TestConnection performs a live round-trip check against WhatsApp servers
+// and attempts one automatic reconnect if the mobile websocket went stale.
+func (c *Connector) TestConnection(ctx context.Context) protocol.ConnectionTestResult {
+	start := time.Now()
+	res := protocol.ConnectionTestResult{
+		Platform: protocol.PlatformWhatsApp,
+	}
+
+	cli, err := c.waitLoggedIn(ctx)
+	if err != nil {
+		res.LatencyMs = time.Since(start).Milliseconds()
+		res.Error = err.Error()
+		return res
+	}
+
+	probe := func(client *whatsmeow.Client) error {
+		if client.Store.ID == nil {
+			return fmt.Errorf("WhatsApp не подключён")
+		}
+		_, err := client.IsOnWhatsApp(ctx, []string{"+" + client.Store.ID.User})
+		return err
+	}
+
+	if err := probe(cli); err != nil {
+		// Socket may be half-open after Android background/network switch; reconnect once and retry.
+		cli.Disconnect()
+		_ = cli.Connect()
+		reconnected, recErr := c.waitLoggedIn(ctx)
+		if recErr != nil {
+			c.mu.Lock()
+			c.status = "DISCONNECTED"
+			c.mu.Unlock()
+			res.LatencyMs = time.Since(start).Milliseconds()
+			res.Error = fmt.Sprintf("%v (reconnect: %v)", err, recErr)
+			return res
+		}
+		cli = reconnected
+		if err2 := probe(cli); err2 != nil {
+			c.mu.Lock()
+			c.status = "DISCONNECTED"
+			c.mu.Unlock()
+			res.LatencyMs = time.Since(start).Milliseconds()
+			res.Error = err2.Error()
+			return res
+		}
+	}
+
+	user := ""
+	if cli.Store.ID != nil {
+		user = "+" + cli.Store.ID.User
+	}
+	c.mu.Lock()
+	c.status = "CONNECTED"
+	if user != "" {
+		c.userLabel = user
+	}
+	c.mu.Unlock()
+
+	res.OK = true
+	res.LatencyMs = time.Since(start).Milliseconds()
+	res.User = user
+	return res
+}
+
 // PairByPhone links WhatsApp without scanning a QR code using an 8-character pairing code.
 func (c *Connector) PairByPhone(ctx context.Context, phone string) (string, error) {
 	var digits strings.Builder
@@ -505,6 +569,15 @@ func (c *Connector) UploadMedia(ctx context.Context, filePaths []string) ([]prot
 		}
 
 		uploaded, err := cli.Upload(ctx, data, mediaType)
+		if err != nil && ctx.Err() == nil {
+			// Retry once after reconnecting in case the websocket/media conn went stale on mobile.
+			cli.Disconnect()
+			_ = cli.Connect()
+			if reconnected, recErr := c.waitLoggedIn(ctx); recErr == nil {
+				cli = reconnected
+				uploaded, err = cli.Upload(ctx, data, mediaType)
+			}
+		}
 		if err != nil {
 			return nil, fmt.Errorf("upload %s to WhatsApp: %w", filepath.Base(path), err)
 		}

@@ -62,6 +62,15 @@ type PlatformPayload struct {
 	Platform Platform `json:"platform"`
 }
 
+type ConnectionTestResult struct {
+	Platform  Platform `json:"platform"`
+	OK        bool     `json:"ok"`
+	LatencyMs int64    `json:"latency_ms"`
+	User      string   `json:"user,omitempty"`
+	Details   string   `json:"details,omitempty"`
+	Error     string   `json:"error,omitempty"`
+}
+
 type RemoteChat struct {
 	Platform      Platform `json:"platform"`
 	ChatID        string   `json:"chat_id"`
