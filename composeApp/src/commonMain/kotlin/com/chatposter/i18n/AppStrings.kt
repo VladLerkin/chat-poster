@@ -12,7 +12,6 @@ data class AppStrings(
 
     // Top bar & language
     val languageSwitchDescription: String,
-    val languageSectionLabel: String,
     val preferTelegramPlus7Label: String,
     val preferTelegramPlus7Hint: String,
     val updateAvailableDescription: String,
@@ -312,7 +311,6 @@ data class AppStrings(
             tabConnections = "Подключения",
 
             languageSwitchDescription = "Переключить язык",
-            languageSectionLabel = "Язык интерфейса",
             preferTelegramPlus7Label = "Для номеров +7 выбирать Telegram",
             preferTelegramPlus7Hint = "При добавлении контакта с +7 в группу включать Telegram и отключать WhatsApp, если доступны оба.",
             updateAvailableDescription = "Доступно обновление",
@@ -582,7 +580,6 @@ data class AppStrings(
             tabConnections = "Connections",
 
             languageSwitchDescription = "Switch language",
-            languageSectionLabel = "App language",
             preferTelegramPlus7Label = "Prefer Telegram for +7 numbers",
             preferTelegramPlus7Hint = "When adding a +7 contact to a group, enable Telegram and disable WhatsApp if both are available.",
             updateAvailableDescription = "Update available",

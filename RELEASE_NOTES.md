@@ -4,7 +4,11 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (December 2026)
 
-**v1.0.27** (2026-12-20) — Current release
+**v1.0.28** (2026-12-20) — Current release
+
+* **UI Cleanup (Connections Tab):** Removed the redundant **App language** / **«Язык интерфейса»** selector row from the **Connections** tab (`ChatPosterApp.kt`, `AppStrings.kt`), keeping the global **RU / EN** language toggle chip in the top app bar accessible from every screen.
+
+**v1.0.27** (2026-12-20)
 
 * **Live Connection Testing (WhatsApp, Telegram, MAX):** Added a `test_connection` RPC method in `messenger-core` (`engine.go`, `whatsapp`, `telegram`, `max`) and **Test connection** / **Test all** buttons on the **Connections** tab (`ChatPosterApp.kt`) that perform live server round-trip checks with latency reporting and automatic one-shot reconnect for stale WhatsApp/MAX sockets.
 * **Per-Messenger Broadcast Filter:** Added platform filter chips (**Telegram / WhatsApp / MAX** with live per-platform recipient counts) below group selection in `ComposerScreen`, wired into `DeliveryPlanner.buildPlan(..., allowedPlatforms)` so a group broadcast can target only selected messengers.

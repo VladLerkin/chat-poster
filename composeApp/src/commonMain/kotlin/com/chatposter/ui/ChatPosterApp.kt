@@ -492,8 +492,6 @@ fun ChatPosterApp(
                         canCheckUpdates = updateManager != null,
                         onCheckUpdates = { checkForUpdates(manual = true) },
                         onOpenUpdateDialog = { showUpdateDialog = true },
-                        currentLanguage = language,
-                        onSelectLanguage = { selectLanguage(it) },
                         preferTelegramForPlus7 = preferTelegramForPlus7,
                         onPreferTelegramForPlus7Change = { setPreferTelegramForPlus7(it) },
                         onPlatformLoggedOut = { uploadedMediaCache.clearPlatform(it) },
@@ -2706,8 +2704,6 @@ private fun ConnectionsScreen(
     canCheckUpdates: Boolean = false,
     onCheckUpdates: () -> Unit = {},
     onOpenUpdateDialog: () -> Unit = {},
-    currentLanguage: AppLanguage = AppLocalization.currentLanguage,
-    onSelectLanguage: (AppLanguage) -> Unit = {},
     preferTelegramForPlus7: Boolean = true,
     onPreferTelegramForPlus7Change: (Boolean) -> Unit = {},
     onPlatformLoggedOut: (MessengerPlatform) -> Unit = {},
@@ -2855,37 +2851,6 @@ private fun ConnectionsScreen(
                             is UpdateState.ReadyToInstall -> s.installVersion(updateState.info.version)
                             else -> s.checkForUpdates
                         },
-                    )
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    Icons.Default.Language,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    s.languageSectionLabel,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (lang in AppLanguage.entries) {
-                    FilterChip(
-                        selected = currentLanguage == lang,
-                        onClick = { onSelectLanguage(lang) },
-                        label = { Text(lang.nativeName) },
                     )
                 }
             }
