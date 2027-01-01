@@ -11,12 +11,21 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
+import java.awt.Image
+import java.awt.image.BufferedImage
 import java.io.BufferedReader
 import java.io.BufferedWriter
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
+import java.nio.file.Files
+import java.util.Base64
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import javax.imageio.ImageIO
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 @Serializable
 private data class BridgeRequest(
@@ -56,9 +65,18 @@ private data class MaxCodePayload(val code: String)
 private data class CheckPhonesPayload(val platform: MessengerPlatform, val phones: List<String>)
 
 @Serializable
+private data class DesktopMediaMeta(
+    @SerialName("thumbnail_jpeg_base64") val thumbnailJpegBase64: String = "",
+    val width: Int = 0,
+    val height: Int = 0,
+    @SerialName("duration_seconds") val durationSeconds: Int = 0,
+)
+
+@Serializable
 private data class UploadMediaPayload(
     val platform: MessengerPlatform,
     @SerialName("file_paths") val filePaths: List<String>,
+    val meta: Map<String, DesktopMediaMeta> = emptyMap(),
 )
 
 @Serializable
@@ -249,8 +267,180 @@ class DesktopGoBridge(
     override suspend fun checkPhones(platform: MessengerPlatform, phones: List<String>): Result<List<PhoneCheckResult>> =
         call("check_phones", json.encodeToJsonElement(CheckPhonesPayload(platform, phones)))
 
-    override suspend fun uploadMedia(platform: MessengerPlatform, filePaths: List<String>): Result<List<UploadedMedia>> =
-        call("upload_media", json.encodeToJsonElement(UploadMediaPayload(platform, filePaths)))
+    override suspend fun uploadMedia(platform: MessengerPlatform, filePaths: List<String>): Result<List<UploadedMedia>> {
+        val meta = if (platform == MessengerPlatform.WHATSAPP) {
+            withContext(Dispatchers.IO) {
+                buildMap {
+                    for (path in filePaths) {
+                        extractDesktopMediaMeta(path)?.let { put(path, it) }
+                    }
+                }
+            }
+        } else {
+            emptyMap()
+        }
+        return call("upload_media", json.encodeToJsonElement(UploadMediaPayload(platform, filePaths, meta)))
+    }
+
+    private fun extractDesktopMediaMeta(path: String): DesktopMediaMeta? = runCatching {
+        val file = File(path)
+        if (!file.exists()) return@runCatching null
+        val ext = file.extension.lowercase()
+        val isVideo = ext in setOf("mp4", "mov", "mkv", "avi", "webm", "m4v", "3gp")
+        if (isVideo) {
+            val thumbBytes = extractDesktopVideoThumbJpeg(file)
+            val (w, h, dur) = probeDesktopVideoInfo(file)
+            if (thumbBytes == null && w == 0 && h == 0 && dur == 0) return@runCatching null
+            DesktopMediaMeta(
+                thumbnailJpegBase64 = thumbBytes?.let { Base64.getEncoder().encodeToString(it) }.orEmpty(),
+                width = w,
+                height = h,
+                durationSeconds = dur,
+            )
+        } else if (ext in setOf("jpg", "jpeg", "png", "webp")) {
+            val img = ImageIO.read(file) ?: return@runCatching null
+            val thumbBytes = encodeBufferedImageToJpeg(img, maxPx = 320)
+            DesktopMediaMeta(
+                thumbnailJpegBase64 = thumbBytes?.let { Base64.getEncoder().encodeToString(it) }.orEmpty(),
+                width = img.width,
+                height = img.height,
+            )
+        } else {
+            null
+        }
+    }.getOrNull()
+
+    private fun extractDesktopVideoThumbJpeg(videoFile: File): ByteArray? {
+        // 1. Try ffmpeg (cross-platform)
+        val tmpJpg = Files.createTempFile("chatposter-wa-thumb-", ".jpg").toFile()
+        try {
+            val proc = ProcessBuilder(
+                "ffmpeg", "-y", "-ss", "00:00:00.5", "-i", videoFile.absolutePath,
+                "-frames:v", "1", "-vf", "scale=320:-2", "-q:v", "6", tmpJpg.absolutePath,
+            ).redirectErrorStream(true).start()
+            if (proc.waitFor(8, TimeUnit.SECONDS) && tmpJpg.exists() && tmpJpg.length() > 0L) {
+                return tmpJpg.readBytes()
+            }
+            proc.destroyForcibly()
+        } catch (_: Throwable) {
+            // ffmpeg not installed — fall through to macOS QuickLook
+        } finally {
+            tmpJpg.delete()
+        }
+
+        // 2. Fallback on macOS: built-in QuickLook (`qlmanage`) -> convert PNG to JPEG
+        if (System.getProperty("os.name").lowercase().contains("mac")) {
+            val tmpDir = Files.createTempDirectory("chatposter-wa-ql").toFile()
+            try {
+                val proc = ProcessBuilder(
+                    "qlmanage", "-t", "-s", "320", "-o", tmpDir.absolutePath, videoFile.absolutePath,
+                ).redirectErrorStream(true).start()
+                if (proc.waitFor(8, TimeUnit.SECONDS)) {
+                    val png = tmpDir.listFiles()?.firstOrNull { it.name.endsWith(".png") }
+                    if (png != null) {
+                        val img = ImageIO.read(png)
+                        if (img != null) return encodeBufferedImageToJpeg(img, maxPx = 320)
+                    }
+                } else {
+                    proc.destroyForcibly()
+                }
+            } catch (_: Throwable) {
+                // ignore
+            } finally {
+                tmpDir.deleteRecursively()
+            }
+        }
+        return null
+    }
+
+    private fun probeDesktopVideoInfo(videoFile: File): Triple<Int, Int, Int> {
+        // 1. Try ffprobe
+        try {
+            val proc = ProcessBuilder(
+                "ffprobe", "-v", "error", "-select_streams", "v:0",
+                "-show_entries", "stream=width,height:format=duration",
+                "-of", "default=noprint_wrappers=1:nokey=0", videoFile.absolutePath,
+            ).redirectErrorStream(true).start()
+            if (proc.waitFor(5, TimeUnit.SECONDS)) {
+                val out = proc.inputStream.bufferedReader().readText()
+                var w = 0
+                var h = 0
+                var dur = 0
+                for (line in out.lineSequence()) {
+                    when {
+                        line.startsWith("width=") -> w = line.substringAfter('=').trim().toIntOrNull() ?: w
+                        line.startsWith("height=") -> h = line.substringAfter('=').trim().toIntOrNull() ?: h
+                        line.startsWith("duration=") -> {
+                            val d = line.substringAfter('=').trim().toDoubleOrNull()
+                            if (d != null && d > 0) dur = max(1, d.roundToInt())
+                        }
+                    }
+                }
+                if (w > 0 || h > 0 || dur > 0) return Triple(w, h, dur)
+            } else {
+                proc.destroyForcibly()
+            }
+        } catch (_: Throwable) {
+            // ffprobe not installed
+        }
+
+        // 2. Fallback on macOS: mdls
+        if (System.getProperty("os.name").lowercase().contains("mac")) {
+            try {
+                val proc = ProcessBuilder(
+                    "mdls", "-name", "kMDItemPixelWidth", "-name", "kMDItemPixelHeight",
+                    "-name", "kMDItemDurationSeconds", videoFile.absolutePath,
+                ).redirectErrorStream(true).start()
+                if (proc.waitFor(5, TimeUnit.SECONDS)) {
+                    val out = proc.inputStream.bufferedReader().readText()
+                    var w = 0
+                    var h = 0
+                    var dur = 0
+                    for (line in out.lineSequence()) {
+                        when {
+                            line.contains("kMDItemPixelWidth") -> w = line.substringAfter('=').trim().toIntOrNull() ?: w
+                            line.contains("kMDItemPixelHeight") -> h = line.substringAfter('=').trim().toIntOrNull() ?: h
+                            line.contains("kMDItemDurationSeconds") -> {
+                                val d = line.substringAfter('=').trim().toDoubleOrNull()
+                                if (d != null && d > 0) dur = max(1, d.roundToInt())
+                            }
+                        }
+                    }
+                    return Triple(w, h, dur)
+                } else {
+                    proc.destroyForcibly()
+                }
+            } catch (_: Throwable) {
+                // ignore
+            }
+        }
+        return Triple(0, 0, 0)
+    }
+
+    private fun encodeBufferedImageToJpeg(src: BufferedImage, maxPx: Int): ByteArray? = runCatching {
+        val maxSide = max(src.width, src.height)
+        val (w, h) = if (maxSide > maxPx) {
+            val ratio = maxPx.toDouble() / maxSide
+            max(1, (src.width * ratio).toInt()) to max(1, (src.height * ratio).toInt())
+        } else {
+            src.width to src.height
+        }
+        val rgb = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
+        val g = rgb.createGraphics()
+        try {
+            val scaled = if (w != src.width || h != src.height) {
+                src.getScaledInstance(w, h, Image.SCALE_SMOOTH)
+            } else {
+                src
+            }
+            g.drawImage(scaled, 0, 0, null)
+        } finally {
+            g.dispose()
+        }
+        val out = ByteArrayOutputStream()
+        ImageIO.write(rgb, "jpg", out)
+        out.toByteArray()
+    }.getOrNull()
 
     override suspend fun sendPost(
         platform: MessengerPlatform,

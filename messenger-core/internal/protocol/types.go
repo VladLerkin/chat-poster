@@ -92,9 +92,17 @@ type PhoneCheckResult struct {
 	Reason    string `json:"reason,omitempty"`
 }
 
+type MediaMeta struct {
+	ThumbnailJPEGBase64 string `json:"thumbnail_jpeg_base64,omitempty"`
+	Width               uint32 `json:"width,omitempty"`
+	Height              uint32 `json:"height,omitempty"`
+	DurationSeconds     uint32 `json:"duration_seconds,omitempty"`
+}
+
 type UploadMediaPayload struct {
-	Platform  Platform `json:"platform"`
-	FilePaths []string `json:"file_paths"`
+	Platform  Platform             `json:"platform"`
+	FilePaths []string             `json:"file_paths"`
+	Meta      map[string]MediaMeta `json:"meta,omitempty"`
 }
 
 type UploadedMedia struct {

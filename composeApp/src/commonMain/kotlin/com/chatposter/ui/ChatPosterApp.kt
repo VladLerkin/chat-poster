@@ -87,6 +87,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
@@ -663,6 +670,7 @@ private fun ComposerScreen(
 ) {
     val s = LocalStrings.current
     var emojiPickerBlockId by remember { mutableStateOf<String?>(null) }
+    val readRichClipboard = rememberRichClipboardReader()
     var textFieldsById by remember { mutableStateOf<Map<String, TextFieldValue>>(emptyMap()) }
     var previewPlatformIndex by remember { mutableStateOf(0) }
     var showConfirmSendDialog by remember { mutableStateOf(false) }
@@ -882,10 +890,9 @@ private fun ComposerScreen(
                 }
             }
 
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(s.composerStep2Title, style = MaterialTheme.typography.titleMedium)
                 if (totalUniqueAttachments > 0) {
@@ -991,6 +998,15 @@ private fun ComposerScreen(
                                         },
                                         label = { Text(s.emojiPickerButton) },
                                     )
+                                    AssistChip(
+                                        enabled = !isSending,
+                                        onClick = {
+                                            readRichClipboard()?.takeIf { it.isNotEmpty() }?.let { pasted ->
+                                                insertAtCursor(block, pasted)
+                                            }
+                                        },
+                                        label = { Text(s.pasteFormattedButton) },
+                                    )
                                 }
 
                                 if (emojiPickerBlockId == block.id) {
@@ -1041,7 +1057,21 @@ private fun ComposerScreen(
                                     label = { Text(s.messageTextLabel) },
                                     minLines = 3,
                                     maxLines = 10,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .onPreviewKeyEvent { ev ->
+                                            if (ev.type == KeyEventType.KeyDown &&
+                                                ev.key == Key.V &&
+                                                (ev.isMetaPressed || ev.isCtrlPressed)
+                                            ) {
+                                                val pasted = readRichClipboard()
+                                                if (!pasted.isNullOrEmpty()) {
+                                                    insertAtCursor(block, pasted)
+                                                    return@onPreviewKeyEvent true
+                                                }
+                                            }
+                                            false
+                                        },
                                 )
                             }
 

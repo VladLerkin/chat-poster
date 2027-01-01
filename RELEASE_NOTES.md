@@ -4,7 +4,13 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (January 2027)
 
-**v1.0.32** (2027-01-01) — Current release
+**v1.0.33** (2027-01-01) — Current release
+
+* **WhatsApp Video & Photo Thumbnails + Metadata:** Extracted JPEG thumbnails (≤320px), dimensions (rotation-aware), and video duration on Android (`MediaMetadataRetriever` / `BitmapFactory` in `AndroidGoBridge.kt`) and Desktop (`ffmpeg`/`ffprobe` with macOS `qlmanage`/`mdls` + `ImageIO` fallbacks in `DesktopGoBridge.kt`), and populated `JPEGThumbnail`, `Width`, `Height`, and `Seconds` on `waE2E.VideoMessage` and `waE2E.ImageMessage` (`messenger-core/internal/whatsapp/client.go`) so WhatsApp displays instant video previews instead of black boxes.
+* **Rich Clipboard Paste (HTML → Markdown) & Cross-Messenger Table Formatting:** Added `HtmlToMarkdown` and `RichClipboard` (`Android` `ClipboardManager.htmlText`, `Desktop` `text/html` flavor + automatic `Cmd+V`/`Ctrl+V` interception and a `📋 Paste` / `📋 Вставить` toolbar chip) so answers copied from Gemini, ChatGPT, or web pages retain bold, italic, links, headings, lists, code blocks, and tables. Upgraded `MarkdownConverter` to render Markdown pipe tables as column-aligned monospace blocks (`<pre>` in Telegram, ```` ``` ```` in WhatsApp and MAX), convert headings to bold, and protect URLs and code blocks from underscore mangling (`RichFormattingTest.kt`).
+* **Mobile Composer Header Layout Fix:** Stacked the step-2 header title and attached files summary in a `Column` (`ChatPosterApp.kt`) so the file count label no longer collapses into a narrow vertical strip on mobile screens.
+
+**v1.0.32** (2027-01-01)
 
 * **Dependency Updates:** Upgraded Go WhatsApp client `go.mau.fi/whatsmeow` (`v0.0.0-20261216173742-6986d8707c02` → `v0.0.0-20261222190848-64f7de68a738`) in `messenger-core/go.mod`.
 

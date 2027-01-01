@@ -27,10 +27,14 @@ import (
 )
 
 type uploadedEntry struct {
-	resp     whatsmeow.UploadResponse
-	mimeType string
-	isVideo  bool
-	fileName string
+	resp        whatsmeow.UploadResponse
+	mimeType    string
+	isVideo     bool
+	fileName    string
+	jpegThumb   []byte
+	width       uint32
+	height      uint32
+	durationSec uint32
 }
 
 type Connector struct {
@@ -546,7 +550,7 @@ func (c *Connector) CheckPhones(ctx context.Context, phones []string) ([]protoco
 
 // UploadMedia uploads each photo/video ONCE to WhatsApp CDN and caches the UploadResponse
 // under a handle ID so SendPost can reuse it across all recipients without re-uploading.
-func (c *Connector) UploadMedia(ctx context.Context, filePaths []string) ([]protocol.UploadedMedia, error) {
+func (c *Connector) UploadMedia(ctx context.Context, filePaths []string, meta map[string]protocol.MediaMeta) ([]protocol.UploadedMedia, error) {
 	cli, err := c.waitLoggedIn(ctx)
 	if err != nil {
 		return nil, err
@@ -582,13 +586,30 @@ func (c *Connector) UploadMedia(ctx context.Context, filePaths []string) ([]prot
 			return nil, fmt.Errorf("upload %s to WhatsApp: %w", filepath.Base(path), err)
 		}
 
+		var jpegThumb []byte
+		var width, height, durationSec uint32
+		if m, ok := meta[path]; ok {
+			if m.ThumbnailJPEGBase64 != "" {
+				if decoded, decErr := base64.StdEncoding.DecodeString(m.ThumbnailJPEGBase64); decErr == nil {
+					jpegThumb = decoded
+				}
+			}
+			width = m.Width
+			height = m.Height
+			durationSec = m.DurationSeconds
+		}
+
 		handle := uuid.NewString()
 		c.mu.Lock()
 		c.uploads[handle] = uploadedEntry{
-			resp:     uploaded,
-			mimeType: mimeType,
-			isVideo:  isVideo,
-			fileName: filepath.Base(path),
+			resp:        uploaded,
+			mimeType:    mimeType,
+			isVideo:     isVideo,
+			fileName:    filepath.Base(path),
+			jpegThumb:   jpegThumb,
+			width:       width,
+			height:      height,
+			durationSec: durationSec,
 		}
 		c.mu.Unlock()
 
@@ -637,31 +658,50 @@ func (c *Connector) SendPost(ctx context.Context, chatID, text string, media []p
 
 		var msg *waE2E.Message
 		if entry.isVideo {
-			msg = &waE2E.Message{
-				VideoMessage: &waE2E.VideoMessage{
-					Caption:       captionPtr,
-					Mimetype:      proto.String(entry.mimeType),
-					URL:           proto.String(entry.resp.URL),
-					DirectPath:    proto.String(entry.resp.DirectPath),
-					MediaKey:      entry.resp.MediaKey,
-					FileEncSHA256: entry.resp.FileEncSHA256,
-					FileSHA256:    entry.resp.FileSHA256,
-					FileLength:    proto.Uint64(entry.resp.FileLength),
-				},
+			vm := &waE2E.VideoMessage{
+				Caption:       captionPtr,
+				Mimetype:      proto.String(entry.mimeType),
+				URL:           proto.String(entry.resp.URL),
+				DirectPath:    proto.String(entry.resp.DirectPath),
+				MediaKey:      entry.resp.MediaKey,
+				FileEncSHA256: entry.resp.FileEncSHA256,
+				FileSHA256:    entry.resp.FileSHA256,
+				FileLength:    proto.Uint64(entry.resp.FileLength),
 			}
+			if len(entry.jpegThumb) > 0 {
+				vm.JPEGThumbnail = entry.jpegThumb
+			}
+			if entry.width > 0 {
+				vm.Width = proto.Uint32(entry.width)
+			}
+			if entry.height > 0 {
+				vm.Height = proto.Uint32(entry.height)
+			}
+			if entry.durationSec > 0 {
+				vm.Seconds = proto.Uint32(entry.durationSec)
+			}
+			msg = &waE2E.Message{VideoMessage: vm}
 		} else if strings.HasPrefix(entry.mimeType, "image/") {
-			msg = &waE2E.Message{
-				ImageMessage: &waE2E.ImageMessage{
-					Caption:       captionPtr,
-					Mimetype:      proto.String(entry.mimeType),
-					URL:           proto.String(entry.resp.URL),
-					DirectPath:    proto.String(entry.resp.DirectPath),
-					MediaKey:      entry.resp.MediaKey,
-					FileEncSHA256: entry.resp.FileEncSHA256,
-					FileSHA256:    entry.resp.FileSHA256,
-					FileLength:    proto.Uint64(entry.resp.FileLength),
-				},
+			im := &waE2E.ImageMessage{
+				Caption:       captionPtr,
+				Mimetype:      proto.String(entry.mimeType),
+				URL:           proto.String(entry.resp.URL),
+				DirectPath:    proto.String(entry.resp.DirectPath),
+				MediaKey:      entry.resp.MediaKey,
+				FileEncSHA256: entry.resp.FileEncSHA256,
+				FileSHA256:    entry.resp.FileSHA256,
+				FileLength:    proto.Uint64(entry.resp.FileLength),
 			}
+			if len(entry.jpegThumb) > 0 {
+				im.JPEGThumbnail = entry.jpegThumb
+			}
+			if entry.width > 0 {
+				im.Width = proto.Uint32(entry.width)
+			}
+			if entry.height > 0 {
+				im.Height = proto.Uint32(entry.height)
+			}
+			msg = &waE2E.Message{ImageMessage: im}
 		} else {
 			msg = &waE2E.Message{
 				DocumentMessage: &waE2E.DocumentMessage{

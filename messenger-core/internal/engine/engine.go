@@ -62,7 +62,7 @@ func (e *Engine) dispatch(req protocol.Request) protocol.Response {
 		tgState, tgUser := e.tg.Status()
 		mxState, mxQR, mxQRLink, mxUser := e.mx.Status()
 		return okResp(protocol.StatusData{
-			EngineVersion: "1.0.32",
+			EngineVersion: "1.0.33",
 			Platforms: map[protocol.Platform]string{
 				protocol.PlatformTelegram: tgState,
 				protocol.PlatformWhatsApp: waState,
@@ -236,7 +236,7 @@ func (e *Engine) dispatch(req protocol.Request) protocol.Response {
 		}
 		switch payload.Platform {
 		case protocol.PlatformWhatsApp:
-			uploaded, err := e.wa.UploadMedia(ctx, payload.FilePaths)
+			uploaded, err := e.wa.UploadMedia(ctx, payload.FilePaths, payload.Meta)
 			if err != nil {
 				return errResp(err)
 			}

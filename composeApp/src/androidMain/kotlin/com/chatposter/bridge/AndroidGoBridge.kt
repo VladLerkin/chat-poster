@@ -1,6 +1,9 @@
 package com.chatposter.bridge
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.util.Base64
 import com.chatposter.domain.MessengerPlatform
 import kotlinx.coroutines.Dispatchers
@@ -15,12 +18,15 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import java.io.BufferedReader
 import java.io.BufferedWriter
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.security.KeyStore
 import java.security.cert.X509Certificate
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 @Serializable
 private data class AndroidBridgeRequest(
@@ -60,9 +66,18 @@ private data class AndroidMaxCodePayload(val code: String)
 private data class AndroidCheckPhonesPayload(val platform: MessengerPlatform, val phones: List<String>)
 
 @Serializable
+private data class AndroidMediaMeta(
+    @SerialName("thumbnail_jpeg_base64") val thumbnailJpegBase64: String = "",
+    val width: Int = 0,
+    val height: Int = 0,
+    @SerialName("duration_seconds") val durationSeconds: Int = 0,
+)
+
+@Serializable
 private data class AndroidUploadMediaPayload(
     val platform: MessengerPlatform,
     @SerialName("file_paths") val filePaths: List<String>,
+    val meta: Map<String, AndroidMediaMeta> = emptyMap(),
 )
 
 @Serializable
@@ -278,8 +293,77 @@ class AndroidGoBridge(
     override suspend fun checkPhones(platform: MessengerPlatform, phones: List<String>): Result<List<PhoneCheckResult>> =
         call("check_phones", json.encodeToJsonElement(AndroidCheckPhonesPayload(platform, phones)))
 
-    override suspend fun uploadMedia(platform: MessengerPlatform, filePaths: List<String>): Result<List<UploadedMedia>> =
-        call("upload_media", json.encodeToJsonElement(AndroidUploadMediaPayload(platform, filePaths)))
+    override suspend fun uploadMedia(platform: MessengerPlatform, filePaths: List<String>): Result<List<UploadedMedia>> {
+        val meta = if (platform == MessengerPlatform.WHATSAPP) {
+            withContext(Dispatchers.IO) {
+                buildMap {
+                    for (path in filePaths) {
+                        extractAndroidMediaMeta(path)?.let { put(path, it) }
+                    }
+                }
+            }
+        } else {
+            emptyMap()
+        }
+        return call("upload_media", json.encodeToJsonElement(AndroidUploadMediaPayload(platform, filePaths, meta)))
+    }
+
+    private fun extractAndroidMediaMeta(path: String): AndroidMediaMeta? = runCatching {
+        val file = File(path)
+        if (!file.exists()) return@runCatching null
+        val ext = file.extension.lowercase()
+        val isVideo = ext in setOf("mp4", "mov", "mkv", "avi", "webm", "m4v", "3gp")
+        if (isVideo) {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(path)
+                val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                val durationSec = if (durationMs > 0L) max(1, (durationMs / 1000.0).roundToInt()) else 0
+                val rawW = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                val rawH = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                val (w, h) = if (rotation == 90 || rotation == 270) rawH to rawW else rawW to rawH
+                val frame = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: retriever.frameAtTime
+                val thumbB64 = frame?.let { encodeBitmapToJpegBase64(it, maxPx = 320, quality = 70) }.orEmpty()
+                AndroidMediaMeta(
+                    thumbnailJpegBase64 = thumbB64,
+                    width = w,
+                    height = h,
+                    durationSeconds = durationSec,
+                )
+            } finally {
+                runCatching { retriever.release() }
+            }
+        } else if (ext in setOf("jpg", "jpeg", "png", "webp", "heic", "heif")) {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, bounds)
+            val w = bounds.outWidth.coerceAtLeast(0)
+            val h = bounds.outHeight.coerceAtLeast(0)
+            if (w <= 0 || h <= 0) return@runCatching null
+            var sampleSize = 1
+            val maxSide = max(w, h)
+            while (maxSide / sampleSize > 640) sampleSize *= 2
+            val bmp = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sampleSize })
+            val thumbB64 = bmp?.let { encodeBitmapToJpegBase64(it, maxPx = 320, quality = 65) }.orEmpty()
+            AndroidMediaMeta(thumbnailJpegBase64 = thumbB64, width = w, height = h)
+        } else {
+            null
+        }
+    }.getOrNull()
+
+    private fun encodeBitmapToJpegBase64(bmp: Bitmap, maxPx: Int, quality: Int): String {
+        val maxSide = max(bmp.width, bmp.height)
+        val scaled = if (maxSide > maxPx) {
+            val ratio = maxPx.toFloat() / maxSide
+            Bitmap.createScaledBitmap(bmp, max(1, (bmp.width * ratio).toInt()), max(1, (bmp.height * ratio).toInt()), true)
+        } else {
+            bmp
+        }
+        val out = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+        return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    }
 
     override suspend fun sendPost(
         platform: MessengerPlatform,
