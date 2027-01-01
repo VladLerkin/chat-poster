@@ -4,7 +4,11 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (January 2027)
 
-**v1.0.30** (2027-01-01) — Current release
+**v1.0.31** (2027-01-01) — Current release
+
+* **MAX Native Video Attachments with Preview:** Switched MAX video uploads in `messenger-core/internal/max/client.go` from `opFileUpload` (`FILE` document attachment without preview) to the native `opVideoUpload` (opcode `82`) streaming upload with `Content-Range` headers and `NOTIF_ATTACH` (opcode `136`) processing confirmation, attaching videos as native playable `VIDEO` objects (`_type: "VIDEO"`, `videoId`, `token`) with thumbnail previews.
+
+**v1.0.30** (2027-01-01)
 
 * **MAX Mixed Photo & Video Sending Fix (Error 64):** Fixed MAX opcode 64 validation errors (`Ошибка валидации`) when sending a media block containing both photos and videos (or multiple files / >10 photos). `SendPost` in `messenger-core/internal/max/client.go` now splits attachments in order via `splitMaxAttachBatches` (grouping consecutive `PHOTO` attaches up to 10 per message and isolating each `FILE`/video into its own message).
 * **Detailed MAX Server Errors:** Updated MAX error formatting (`formatMaxError`) to include the server error code and technical message alongside the localized message for faster diagnostics.

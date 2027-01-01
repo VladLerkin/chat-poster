@@ -10,6 +10,7 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -39,7 +40,9 @@ const (
 	opContactPhone = 46
 	opMsgSend      = 64
 	opPhotoUpload  = 80
+	opVideoUpload  = 82
 	opFileUpload   = 87
+	opNotifAttach  = 136
 	opQRGet        = 288
 	opQRPoll       = 289
 	opQRConfirm    = 291
@@ -78,8 +81,9 @@ type Connector struct {
 	seq       atomic.Int64
 	lastCID   atomic.Int64
 
-	pendingMu sync.Mutex
-	pending   map[int64]chan wsFrame
+	pendingMu    sync.Mutex
+	pending      map[int64]chan wsFrame
+	videoWaiters map[int64]chan error
 
 	verifyToken string
 	qrPngBase64 string
@@ -91,10 +95,11 @@ type Connector struct {
 
 func New(dataDir string) *Connector {
 	c := &Connector{
-		dataDir: dataDir,
-		status:  "DISCONNECTED",
-		pending: make(map[int64]chan wsFrame),
-		uploads: make(map[string]uploadedAttach),
+		dataDir:      dataDir,
+		status:       "DISCONNECTED",
+		pending:      make(map[int64]chan wsFrame),
+		videoWaiters: make(map[int64]chan error),
+		uploads:      make(map[string]uploadedAttach),
 	}
 	_ = c.tryRestoreSession()
 	return c
@@ -282,6 +287,14 @@ func (c *Connector) readLoop(ctx context.Context, conn *websocket.Conn) {
 			close(ch)
 			delete(c.pending, seq)
 		}
+		for vid, ch := range c.videoWaiters {
+			select {
+			case ch <- fmt.Errorf("MAX websocket closed while waiting for video %d: %v", vid, readErr):
+			default:
+			}
+			close(ch)
+			delete(c.videoWaiters, vid)
+		}
 		c.pendingMu.Unlock()
 	}()
 
@@ -313,6 +326,22 @@ func (c *Connector) readLoop(ctx context.Context, conn *websocket.Conn) {
 			if ok {
 				ch <- frame
 				close(ch)
+			}
+		} else if frame.Cmd == 0 && frame.Opcode == opNotifAttach {
+			var notif struct {
+				VideoID int64 `json:"videoId"`
+			}
+			if err := json.Unmarshal(frame.Payload, &notif); err == nil && notif.VideoID != 0 {
+				c.pendingMu.Lock()
+				ch, ok := c.videoWaiters[notif.VideoID]
+				if ok {
+					delete(c.videoWaiters, notif.VideoID)
+				}
+				c.pendingMu.Unlock()
+				if ok {
+					ch <- nil
+					close(ch)
+				}
 			}
 		}
 	}
@@ -896,12 +925,14 @@ func (c *Connector) UploadMedia(ctx context.Context, filePaths []string) ([]prot
 			mimeType = "application/octet-stream"
 		}
 		isImage := strings.HasPrefix(mimeType, "image/") || ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp"
-		isVideo := strings.HasPrefix(mimeType, "video/") || ext == ".mp4" || ext == ".mov" || ext == ".mkv"
+		isVideo := strings.HasPrefix(mimeType, "video/") || ext == ".mp4" || ext == ".mov" || ext == ".mkv" || ext == ".webm" || ext == ".m4v"
 
 		var attach map[string]any
 		var err error
 		if isImage {
 			attach, err = c.uploadPhotoOnce(ctx, path)
+		} else if isVideo {
+			attach, err = c.uploadVideoOnce(ctx, path)
 		} else {
 			attach, err = c.uploadFileOnce(ctx, path)
 		}
@@ -962,6 +993,95 @@ func (c *Connector) uploadPhotoOnce(ctx context.Context, path string) (map[strin
 		}
 	}
 	return nil, fmt.Errorf("MAX не вернул photoToken: %s", string(bodyBytes))
+}
+
+func (c *Connector) uploadVideoOnce(ctx context.Context, path string) (map[string]any, error) {
+	raw, err := c.call(ctx, opVideoUpload, map[string]any{"count": 1, "type": 0})
+	if err != nil {
+		return nil, fmt.Errorf("MAX video upload URL: %w", err)
+	}
+	var urlResp struct {
+		Info []struct {
+			URL     string `json:"url"`
+			VideoID int64  `json:"videoId"`
+			Token   string `json:"token"`
+		} `json:"info"`
+	}
+	if err := json.Unmarshal(raw, &urlResp); err != nil || len(urlResp.Info) == 0 || urlResp.Info[0].URL == "" {
+		return nil, fmt.Errorf("MAX не вернул URL загрузки видео: %s", string(raw))
+	}
+	info := urlResp.Info[0]
+
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	st, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	fileSize := st.Size()
+	if fileSize <= 0 {
+		return nil, fmt.Errorf("видеофайл пустой: %s", filepath.Base(path))
+	}
+
+	// Register NOTIF_ATTACH waiter before posting bytes so fast server responses are never missed.
+	waitCh := make(chan error, 1)
+	c.pendingMu.Lock()
+	c.videoWaiters[info.VideoID] = waitCh
+	c.pendingMu.Unlock()
+	defer func() {
+		c.pendingMu.Lock()
+		delete(c.videoWaiters, info.VideoID)
+		c.pendingMu.Unlock()
+	}()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, info.URL, f)
+	if err != nil {
+		return nil, err
+	}
+	req.ContentLength = fileSize
+	req.Header.Set("Content-Disposition", fmt.Sprintf("attachment; filename=%s", url.PathEscape(filepath.Base(path))))
+	req.Header.Set("Content-Range", fmt.Sprintf("bytes 0-%d/%d", fileSize-1, fileSize))
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set("Origin", originHdr)
+	req.Header.Set("User-Agent", userAgent)
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("MAX upload video %s: %w", filepath.Base(path), err)
+	}
+	respBytes, readErr := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if readErr != nil {
+		return nil, fmt.Errorf("MAX upload video read response: %w", readErr)
+	}
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("MAX upload video HTTP %d: %s", resp.StatusCode, string(respBytes))
+	}
+
+	// Wait for MAX server to finish processing the video and push NOTIF_ATTACH (opcode 136).
+	waitTimer := time.NewTimer(60 * time.Second)
+	defer waitTimer.Stop()
+	select {
+	case waitErr := <-waitCh:
+		if waitErr != nil {
+			return nil, waitErr
+		}
+	case <-waitTimer.C:
+		return nil, fmt.Errorf("MAX не подтвердил обработку видео %s за 60с", filepath.Base(path))
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+
+	return map[string]any{
+		"_type":     "VIDEO",
+		"videoId":   info.VideoID,
+		"token":     info.Token,
+		"videoType": 0,
+	}, nil
 }
 
 func (c *Connector) uploadFileOnce(ctx context.Context, path string) (map[string]any, error) {
