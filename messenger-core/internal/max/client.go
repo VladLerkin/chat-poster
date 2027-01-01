@@ -362,23 +362,7 @@ func (c *Connector) call(ctx context.Context, opcode int, payload any) (json.Raw
 	select {
 	case resp := <-respCh:
 		if resp.Cmd == 3 {
-			var errBody struct {
-				Message          string `json:"message"`
-				LocalizedMessage string `json:"localizedMessage"`
-				Error            string `json:"error"`
-			}
-			_ = json.Unmarshal(resp.Payload, &errBody)
-			msg := errBody.LocalizedMessage
-			if msg == "" {
-				msg = errBody.Message
-			}
-			if msg == "" {
-				msg = errBody.Error
-			}
-			if msg == "" {
-				msg = string(resp.Payload)
-			}
-			return nil, fmt.Errorf("MAX ошибка (%d): %s", opcode, msg)
+			return nil, fmt.Errorf("MAX ошибка (%d): %s", opcode, formatMaxError(resp.Payload))
 		}
 		return resp.Payload, nil
 	case <-ctx.Done():
@@ -1073,17 +1057,112 @@ func (c *Connector) SendPost(ctx context.Context, chatIDStr, text string, media 
 	}
 	c.mu.RUnlock()
 
-	_, err = c.call(ctx, opMsgSend, map[string]any{
-		"chatId": chatID,
-		"message": map[string]any{
-			"text":     text,
-			"cid":      c.nextCID(),
-			"elements": []any{},
-			"attaches": attaches,
-		},
-		"notify": true,
-	})
-	return err
+	if len(attaches) == 0 {
+		if strings.TrimSpace(text) == "" {
+			return nil
+		}
+		_, err = c.call(ctx, opMsgSend, map[string]any{
+			"chatId": chatID,
+			"message": map[string]any{
+				"text":     text,
+				"cid":      c.nextCID(),
+				"elements": []any{},
+				"attaches": []any{},
+			},
+			"notify": true,
+		})
+		return err
+	}
+
+	// MAX rejects mixing PHOTO and FILE/VIDEO in one message, multiple FILEs in one message,
+	// or more than 10 PHOTO attaches in one message (opcode 64 validation error).
+	batches := splitMaxAttachBatches(attaches)
+	for i, batch := range batches {
+		msgText := ""
+		if i == 0 {
+			msgText = text
+		}
+		_, err = c.call(ctx, opMsgSend, map[string]any{
+			"chatId": chatID,
+			"message": map[string]any{
+				"text":     msgText,
+				"cid":      c.nextCID(),
+				"elements": []any{},
+				"attaches": batch,
+			},
+			"notify": true,
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+const maxPhotosPerMsg = 10
+
+// splitMaxAttachBatches groups consecutive PHOTO attachments (up to 10 per message)
+// and isolates each non-PHOTO attachment (e.g. FILE/VIDEO) into its own message
+// while preserving the original order.
+func splitMaxAttachBatches(attaches []map[string]any) [][]map[string]any {
+	if len(attaches) == 0 {
+		return nil
+	}
+	var batches [][]map[string]any
+	var photoBuf []map[string]any
+	flushPhotos := func() {
+		if len(photoBuf) > 0 {
+			batches = append(batches, photoBuf)
+			photoBuf = nil
+		}
+	}
+
+	for _, a := range attaches {
+		t, _ := a["_type"].(string)
+		if t == "PHOTO" {
+			photoBuf = append(photoBuf, a)
+			if len(photoBuf) == maxPhotosPerMsg {
+				flushPhotos()
+			}
+		} else {
+			flushPhotos()
+			batches = append(batches, []map[string]any{a})
+		}
+	}
+	flushPhotos()
+	return batches
+}
+
+func formatMaxError(payload json.RawMessage) string {
+	var errBody struct {
+		Message          string `json:"message"`
+		LocalizedMessage string `json:"localizedMessage"`
+		Error            string `json:"error"`
+	}
+	_ = json.Unmarshal(payload, &errBody)
+
+	primary := strings.TrimSpace(errBody.LocalizedMessage)
+	if primary == "" {
+		primary = strings.TrimSpace(errBody.Message)
+	}
+	if primary == "" {
+		primary = strings.TrimSpace(errBody.Error)
+	}
+	if primary == "" {
+		return string(payload)
+	}
+
+	var details []string
+	if code := strings.TrimSpace(errBody.Error); code != "" && code != primary {
+		details = append(details, code)
+	}
+	if msg := strings.TrimSpace(errBody.Message); msg != "" && msg != primary && msg != strings.TrimSpace(errBody.Error) {
+		details = append(details, msg)
+	}
+	if len(details) > 0 {
+		return fmt.Sprintf("%s [%s]", primary, strings.Join(details, ": "))
+	}
+	return primary
 }
 
 func (c *Connector) nextCID() int64 {

@@ -4,7 +4,12 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (January 2027)
 
-**v1.0.29** (2027-01-01) — Current release
+**v1.0.30** (2027-01-01) — Current release
+
+* **MAX Mixed Photo & Video Sending Fix (Error 64):** Fixed MAX opcode 64 validation errors (`Ошибка валидации`) when sending a media block containing both photos and videos (or multiple files / >10 photos). `SendPost` in `messenger-core/internal/max/client.go` now splits attachments in order via `splitMaxAttachBatches` (grouping consecutive `PHOTO` attaches up to 10 per message and isolating each `FILE`/video into its own message).
+* **Detailed MAX Server Errors:** Updated MAX error formatting (`formatMaxError`) to include the server error code and technical message alongside the localized message for faster diagnostics.
+
+**v1.0.29** (2027-01-01)
 
 * **Go Bridge JSON-RPC Reliability Fix (Android & Desktop):** Fixed a stdin/stdout pipe desynchronization bug that could cause `ConnectionTestResult` (and other RPC calls) to fail with missing-field deserialization errors (`Fields [platform, ok] are required...`). Reserved raw `os.Stdout` exclusively for JSON-RPC responses in `messenger-core/cmd/desktop-bridge/main.go` (redirecting `os.Stdout` to `os.Stderr` for third-party libraries), added request-ID matching (`resp.id == req.id`) with stale/stray line skipping, added background `stderr` draining, and reset the bridge process on EOF/I/O errors in `AndroidGoBridge.kt` and `DesktopGoBridge.kt`.
 
