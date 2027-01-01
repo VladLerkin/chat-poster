@@ -4,7 +4,11 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (January 2027)
 
-**v1.0.34** (2027-01-01) — Current release
+**v1.0.35** (2027-01-02) — Current release
+
+* **Adaptive Wide-Table Rendering (Telegram, WhatsApp, MAX):** Updated `MarkdownConverter.kt` so wide tables (> 36 characters) that would otherwise wrap and break inside messenger `<pre>` / ```` ``` ```` blocks are automatically rendered as clean per-row cards (bold row title + `• Column: Value` bullets), while narrow tables (≤ 36 characters) remain aligned monospace tables. Also normalized leading `* ` Markdown list bullets to `• ` across all three platforms (`RichFormattingTest.kt`).
+
+**v1.0.34** (2027-01-01)
 
 * **TSV Table Support & macOS Clipboard HTML Fix:** Added automatic detection and formatting of tab-separated (TSV) tables in `MarkdownConverter.kt` (both on paste via `normalizePastedPlainText` and during platform conversion for Telegram, WhatsApp, and MAX), and improved macOS/Desktop `text/html` clipboard flavor detection in `RichClipboard.desktop.kt` (`String`, `Reader`, and `InputStream` flavors).
 * **Rich Styled Platform Previews:** Upgraded the Telegram, WhatsApp, and MAX preview tabs in `ChatPosterApp.kt` (`PlatformFormattedPreview`) to render monospace table/code blocks in horizontally scrollable cards and apply inline formatting (**bold**, *italic*, ~~strikethrough~~, `code`, and links) via `AnnotatedString`.

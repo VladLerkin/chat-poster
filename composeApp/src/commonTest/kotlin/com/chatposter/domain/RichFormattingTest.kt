@@ -101,4 +101,28 @@ class RichFormattingTest {
         val mx = MarkdownConverter.convert(tsv, MessengerPlatform.MAX)
         assertTrue(mx.startsWith("```\n") && mx.contains("Chat Poster │ 1.0.33"), "MAX TSV failed: $mx")
     }
+
+    @Test
+    fun wideTablesRenderAsReadableCardsAcrossAllThreePlatforms() {
+        val md = """
+            | Категория (с НДС) | Тбилиси (GWP) | Боржоми (Водоснабжение) | Где удар сильнее |
+            | --- | --- | --- | --- |
+            | По счётчику: до 10 м³/мес | 0,50 → 0,601 ₾ | 0,50 → 0,60 ₾ | Почти одинаково |
+            | Бизнес (коммерческий) | 8,808 ₾ (0%) | 4,31 → 8,81 ₾ (+104%) | В Боржоми |
+        """.trimIndent()
+
+        val tg = MarkdownConverter.convert(md, MessengerPlatform.TELEGRAM)
+        assertTrue(!tg.contains("<pre>"), "Wide table should not use <pre>: $tg")
+        assertTrue(tg.contains("<b>По счётчику: до 10 м³/мес</b>"), "TG card title missing: $tg")
+        assertTrue(tg.contains("• Тбилиси (GWP): 0,50 → 0,601 ₾"), "TG card row missing: $tg")
+
+        val wa = MarkdownConverter.convert(md, MessengerPlatform.WHATSAPP)
+        assertTrue(!wa.contains("```"), "Wide table should not use ``` in WA: $wa")
+        assertTrue(wa.contains("*По счётчику: до 10 м³/мес*"), "WA card title missing: $wa")
+        assertTrue(wa.contains("• Где удар сильнее: Почти одинаково"), "WA card row missing: $wa")
+
+        val mx = MarkdownConverter.convert(md, MessengerPlatform.MAX)
+        assertTrue(!mx.contains("```"), "Wide table should not use ``` in MAX: $mx")
+        assertTrue(mx.contains("**Бизнес (коммерческий)**"), "MAX card title missing: $mx")
+    }
 }

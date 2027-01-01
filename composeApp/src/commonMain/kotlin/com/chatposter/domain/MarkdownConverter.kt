@@ -13,7 +13,15 @@ object MarkdownConverter {
     private val strikeRegex = Regex("""~~(.+?)~~""")
     private val linkRegex = Regex("""\[([^\]]+)]\((https?://[^)\s]+)\)""")
     private val headingRegex = Regex("""^#{1,6}\s+(.+)$""", RegexOption.MULTILINE)
+    private val bulletStarRegex = Regex("""^\*\s+""", RegexOption.MULTILINE)
     private val tableSepRegex = Regex("""^\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?$""")
+
+    /**
+     * Mobile messengers (Telegram, WhatsApp, MAX) hard-wrap <pre>/``` blocks at ~36–40 chars
+     * without horizontal scrolling. Tables wider than this threshold are rendered as structured
+     * per-row cards so they remain 100% readable on both mobile and desktop.
+     */
+    private const val MAX_MONO_TABLE_WIDTH = 36
 
     fun convert(markdown: String, platform: MessengerPlatform): String {
         val normalized = markdown.replace("\r\n", "\n").trim()
@@ -44,12 +52,12 @@ object MarkdownConverter {
             stash("<pre>$code</pre>")
         }
 
-        // 2. Convert Markdown pipe tables and TSV (tab-separated) tables into aligned monospace <pre> blocks
-        result = replaceMarkdownTables(result) { aligned ->
-            stash("<pre>${escapeHtml(aligned)}</pre>")
+        // 2. Convert Markdown pipe tables and TSV (tab-separated) tables (narrow -> <pre>, wide -> cards)
+        result = replaceMarkdownTables(result) { rows ->
+            stash(renderTable(rows, MessengerPlatform.TELEGRAM))
         }
-        result = replaceTsvTables(result) { aligned ->
-            stash("<pre>${escapeHtml(aligned)}</pre>")
+        result = replaceTsvTables(result) { rows ->
+            stash(renderTable(rows, MessengerPlatform.TELEGRAM))
         }
 
         // 3. Stash inline code
@@ -67,8 +75,9 @@ object MarkdownConverter {
         // 5. Escape remaining HTML characters
         result = escapeHtml(result)
 
-        // 6. Headings -> bold
+        // 6. Headings -> bold; leading "* " bullets -> "• "
         result = headingRegex.replace(result) { m -> "<b>${m.groupValues[1].trim()}</b>" }
+        result = bulletStarRegex.replace(result, "• ")
 
         // 7. Inline formatting
         result = boldRegex.replace(result) { m -> "<b>${m.groupValues[1]}</b>" }
@@ -102,12 +111,12 @@ object MarkdownConverter {
             stash("```\n$code\n```")
         }
 
-        // 2. Convert Markdown pipe tables and TSV tables into aligned monospace ``` blocks
-        result = replaceMarkdownTables(result) { aligned ->
-            stash("```\n$aligned\n```")
+        // 2. Convert Markdown pipe tables and TSV tables (narrow -> ```, wide -> cards)
+        result = replaceMarkdownTables(result) { rows ->
+            stash(renderTable(rows, MessengerPlatform.WHATSAPP))
         }
-        result = replaceTsvTables(result) { aligned ->
-            stash("```\n$aligned\n```")
+        result = replaceTsvTables(result) { rows ->
+            stash(renderTable(rows, MessengerPlatform.WHATSAPP))
         }
 
         // 3. Preserve inline code
@@ -120,8 +129,9 @@ object MarkdownConverter {
             stash("${m.groupValues[1]} (${m.groupValues[2]})")
         }
 
-        // 5. Headings -> *Heading* (use sentinel so italic conversion doesn't collide)
+        // 5. Headings -> *Heading*; leading "* " bullets -> "• "
         result = headingRegex.replace(result) { m -> "\u0001${m.groupValues[1].trim()}\u0002" }
+        result = bulletStarRegex.replace(result, "• ")
 
         // 6. Temporarily mark bold so single *italic* conversion doesn't collide
         result = boldRegex.replace(result) { m -> "\u0001${m.groupValues[1]}\u0002" }
@@ -151,23 +161,24 @@ object MarkdownConverter {
             stash("```\n$code\n```")
         }
 
-        result = replaceMarkdownTables(result) { aligned ->
-            stash("```\n$aligned\n```")
+        result = replaceMarkdownTables(result) { rows ->
+            stash(renderTable(rows, MessengerPlatform.MAX))
         }
-        result = replaceTsvTables(result) { aligned ->
-            stash("```\n$aligned\n```")
+        result = replaceTsvTables(result) { rows ->
+            stash(renderTable(rows, MessengerPlatform.MAX))
         }
 
         result = headingRegex.replace(result) { m -> "**${m.groupValues[1].trim()}**" }
+        result = bulletStarRegex.replace(result, "• ")
 
         return restorePlaceholders(result, placeholders, "MX")
     }
 
     /**
      * Detects Markdown pipe tables (header row + separator row `| --- | --- |` + body rows)
-     * and replaces each table using [renderAligned] with a column-aligned Unicode box table.
+     * and replaces each table using [renderRows].
      */
-    private fun replaceMarkdownTables(text: String, renderAligned: (String) -> String): String {
+    private fun replaceMarkdownTables(text: String, renderRows: (List<List<String>>) -> String): String {
         val lines = text.split("\n")
         val out = mutableListOf<String>()
         var i = 0
@@ -183,7 +194,7 @@ object MarkdownConverter {
                     rows.add(parsePipeRow(lines[i]))
                     i++
                 }
-                out.add(renderAligned(formatAlignedTable(rows)))
+                out.add(renderRows(rows))
             } else {
                 out.add(lines[i])
                 i++
@@ -194,9 +205,9 @@ object MarkdownConverter {
 
     /**
      * Detects tab-separated tables (2+ consecutive lines containing '\t', e.g. plain-text
-     * copies of tables from ChatGPT, Gemini, or spreadsheets) and formats them as aligned tables.
+     * copies of tables from ChatGPT, Gemini, or spreadsheets) and formats them via [renderRows].
      */
-    private fun replaceTsvTables(text: String, renderAligned: (String) -> String): String {
+    private fun replaceTsvTables(text: String, renderRows: (List<List<String>>) -> String): String {
         val lines = text.split("\n")
         val out = mutableListOf<String>()
         var i = 0
@@ -210,7 +221,7 @@ object MarkdownConverter {
                     val rows = (start until i).map { idx ->
                         lines[idx].split('\t').map { stripCellMarkdown(it.trim()) }
                     }
-                    out.add(renderAligned(formatAlignedTable(rows)))
+                    out.add(renderRows(rows))
                 } else {
                     out.add(lines[start])
                 }
@@ -220,6 +231,62 @@ object MarkdownConverter {
             }
         }
         return out.joinToString("\n")
+    }
+
+    private fun renderTable(rows: List<List<String>>, platform: MessengerPlatform): String {
+        if (rows.isEmpty()) return ""
+        val colCount = rows.maxOf { it.size }
+        val normalized = rows.map { r ->
+            if (r.size < colCount) r + List(colCount - r.size) { "" } else r
+        }
+        val widths = IntArray(colCount) { col ->
+            normalized.maxOf { it[col].length }.coerceAtLeast(1)
+        }
+        val totalWidth = widths.sum() + (colCount - 1) * 3
+
+        if (totalWidth <= MAX_MONO_TABLE_WIDTH || normalized.size <= 1) {
+            val aligned = formatAlignedTable(normalized, widths)
+            return when (platform) {
+                MessengerPlatform.TELEGRAM -> "<pre>${escapeHtml(aligned)}</pre>"
+                MessengerPlatform.WHATSAPP, MessengerPlatform.MAX -> "```\n$aligned\n```"
+            }
+        }
+
+        // Wide table -> readable per-row cards that never break on mobile or desktop
+        val header = normalized[0]
+        fun fmtBold(s: String): String = when (platform) {
+            MessengerPlatform.TELEGRAM -> "<b>${escapeHtml(s)}</b>"
+            MessengerPlatform.WHATSAPP -> "*$s*"
+            MessengerPlatform.MAX -> "**$s**"
+        }
+        fun fmtPlain(s: String): String = when (platform) {
+            MessengerPlatform.TELEGRAM -> escapeHtml(s)
+            MessengerPlatform.WHATSAPP, MessengerPlatform.MAX -> s
+        }
+
+        val cards = mutableListOf<String>()
+        for (r in 1 until normalized.size) {
+            val row = normalized[r]
+            val cardLines = mutableListOf<String>()
+            val title = row.getOrElse(0) { "" }.trim()
+            if (title.isNotEmpty()) {
+                cardLines.add(fmtBold(title))
+            }
+            for (c in 1 until colCount) {
+                val value = row[c].trim()
+                if (value.isEmpty()) continue
+                val colLabel = header.getOrElse(c) { "" }.trim()
+                if (colLabel.isNotEmpty()) {
+                    cardLines.add("• ${fmtPlain(colLabel)}: ${fmtPlain(value)}")
+                } else {
+                    cardLines.add("• ${fmtPlain(value)}")
+                }
+            }
+            if (cardLines.isNotEmpty()) {
+                cards.add(cardLines.joinToString("\n"))
+            }
+        }
+        return cards.joinToString("\n\n")
     }
 
     /**
@@ -294,14 +361,8 @@ object MarkdownConverter {
             .replace(Regex("""(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)"""), "$1")
             .trim()
 
-    private fun formatAlignedTable(rows: List<List<String>>): String {
-        val colCount = rows.maxOf { it.size }
-        val normalized = rows.map { r ->
-            if (r.size < colCount) r + List(colCount - r.size) { "" } else r
-        }
-        val widths = IntArray(colCount) { col ->
-            normalized.maxOf { it[col].length }.coerceAtLeast(1)
-        }
+    private fun formatAlignedTable(normalized: List<List<String>>, widths: IntArray): String {
+        val colCount = widths.size
 
         val sb = StringBuilder()
         fun appendRow(row: List<String>) {
