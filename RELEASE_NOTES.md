@@ -4,7 +4,11 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (January 2027)
 
-**v1.0.31** (2027-01-01) — Current release
+**v1.0.32** (2027-01-01) — Current release
+
+* **Dependency Updates:** Upgraded Go WhatsApp client `go.mau.fi/whatsmeow` (`v0.0.0-20261216173742-6986d8707c02` → `v0.0.0-20261222190848-64f7de68a738`) in `messenger-core/go.mod`.
+
+**v1.0.31** (2027-01-01)
 
 * **MAX Native Video Attachments with Preview:** Switched MAX video uploads in `messenger-core/internal/max/client.go` from `opFileUpload` (`FILE` document attachment without preview) to the native `opVideoUpload` (opcode `82`) streaming upload with `Content-Range` headers and `NOTIF_ATTACH` (opcode `136`) processing confirmation, attaching videos as native playable `VIDEO` objects (`_type: "VIDEO"`, `videoId`, `token`) with thumbnail previews.
 
