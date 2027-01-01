@@ -81,4 +81,24 @@ class RichFormattingTest {
         assertTrue(wa.contains("`my_var_name`"), "WhatsApp inline code mangled: $wa")
         assertTrue(wa.contains("```\nval foo_bar = 1 * 2\n```"), "WhatsApp code block mangled: $wa")
     }
+
+    @Test
+    fun tsvTablesAreNormalizedAndRenderedAcrossAllThreePlatforms() {
+        val tsv = "Project\tVersion\nChat Poster\t1.0.33\nJob Filter\t2.10.3"
+        val normalized = MarkdownConverter.normalizePastedPlainText(tsv)
+        assertEquals(
+            "| Project | Version |\n| --- | --- |\n| Chat Poster | 1.0.33 |\n| Job Filter | 2.10.3 |",
+            normalized,
+        )
+
+        // Even if raw TSV is pasted directly (e.g. Android keyboard paste), MarkdownConverter formats it!
+        val tg = MarkdownConverter.convert(tsv, MessengerPlatform.TELEGRAM)
+        assertTrue(tg.startsWith("<pre>") && tg.contains("Chat Poster │ 1.0.33"), "TG TSV failed: $tg")
+
+        val wa = MarkdownConverter.convert(tsv, MessengerPlatform.WHATSAPP)
+        assertTrue(wa.startsWith("```\n") && wa.contains("Chat Poster │ 1.0.33"), "WA TSV failed: $wa")
+
+        val mx = MarkdownConverter.convert(tsv, MessengerPlatform.MAX)
+        assertTrue(mx.startsWith("```\n") && mx.contains("Chat Poster │ 1.0.33"), "MAX TSV failed: $mx")
+    }
 }

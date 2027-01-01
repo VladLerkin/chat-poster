@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -98,8 +99,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -1202,9 +1208,9 @@ private fun ComposerScreen(
                             }
                             when (block) {
                                 is PostBlock.Text -> {
-                                    Text(
-                                        text = MarkdownConverter.convert(block.markdown, previewPlatform),
-                                        style = MaterialTheme.typography.bodyMedium,
+                                    PlatformFormattedPreview(
+                                        formatted = MarkdownConverter.convert(block.markdown, previewPlatform),
+                                        platform = previewPlatform,
                                     )
                                 }
 
@@ -1460,6 +1466,158 @@ private fun ComposerScreen(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun PlatformFormattedPreview(
+    formatted: String,
+    platform: MessengerPlatform,
+) {
+    val blockRegex = if (platform == MessengerPlatform.TELEGRAM) {
+        Regex("""<pre>([\s\S]*?)</pre>""")
+    } else {
+        Regex("""```\n?([\s\S]*?)\n?```""")
+    }
+
+    val segments = mutableListOf<Pair<Boolean, String>>()
+    var lastEnd = 0
+    for (m in blockRegex.findAll(formatted)) {
+        if (m.range.first > lastEnd) {
+            val before = formatted.substring(lastEnd, m.range.first).trim('\n')
+            if (before.isNotEmpty()) segments.add(false to before)
+        }
+        val rawBlock = m.groupValues[1].let { content ->
+            if (platform == MessengerPlatform.TELEGRAM) {
+                content.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+            } else {
+                content
+            }
+        }
+        segments.add(true to rawBlock)
+        lastEnd = m.range.last + 1
+    }
+    if (lastEnd < formatted.length) {
+        val after = formatted.substring(lastEnd).trim('\n')
+        if (after.isNotEmpty()) segments.add(false to after)
+    }
+
+    val linkColor = MaterialTheme.colorScheme.primary
+    val codeBg = MaterialTheme.colorScheme.surfaceVariant
+
+    if (segments.isEmpty()) {
+        Text(
+            text = buildPlatformAnnotatedString(formatted, platform, linkColor, codeBg),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        return
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for ((isMono, content) in segments) {
+            if (isMono) {
+                Surface(
+                    tonalElevation = 4.dp,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .padding(10.dp),
+                    ) {
+                        Text(
+                            text = content,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                            ),
+                            softWrap = false,
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = buildPlatformAnnotatedString(content, platform, linkColor, codeBg),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+    }
+}
+
+private fun buildPlatformAnnotatedString(
+    text: String,
+    platform: MessengerPlatform,
+    linkColor: Color,
+    codeBg: Color,
+): AnnotatedString = buildAnnotatedString {
+    val unescapeHtml: (String) -> String = { s ->
+        if (platform == MessengerPlatform.TELEGRAM) {
+            s.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&").replace("&quot;", "\"")
+        } else {
+            s
+        }
+    }
+
+    val tokenRegex = when (platform) {
+        MessengerPlatform.TELEGRAM -> Regex(
+            """<b>([\s\S]*?)</b>|<i>([\s\S]*?)</i>|<s>([\s\S]*?)</s>|<code>([\s\S]*?)</code>|<a\s+href="[^"]*">([\s\S]*?)</a>""",
+        )
+        MessengerPlatform.WHATSAPP -> Regex(
+            """`([^`\n]+)`|\*([^*\n]+)\*|_([^_\n]+)_|~([^~\n]+)~""",
+        )
+        MessengerPlatform.MAX -> Regex(
+            """`([^`\n]+)`|\[([^\]]+)]\(https?://[^)\s]+\)|\*\*([^*]+?)\*\*|~~([^~]+?)~~|(?<!\*)\*(?!\*)([^*\n]+?)(?<!\*)\*(?!\*)|(?<!\w)_(?!_)([^_\n]+?)(?<!_)_(?!\w)""",
+        )
+    }
+
+    var cursor = 0
+    for (m in tokenRegex.findAll(text)) {
+        if (m.range.first > cursor) {
+            append(unescapeHtml(text.substring(cursor, m.range.first)))
+        }
+        when (platform) {
+            MessengerPlatform.TELEGRAM -> {
+                val (content, style) = when {
+                    m.groups[1] != null -> m.groupValues[1] to SpanStyle(fontWeight = FontWeight.Bold)
+                    m.groups[2] != null -> m.groupValues[2] to SpanStyle(fontStyle = FontStyle.Italic)
+                    m.groups[3] != null -> m.groupValues[3] to SpanStyle(textDecoration = TextDecoration.LineThrough)
+                    m.groups[4] != null -> m.groupValues[4] to SpanStyle(fontFamily = FontFamily.Monospace, background = codeBg)
+                    else -> m.groupValues[5] to SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)
+                }
+                pushStyle(style)
+                append(unescapeHtml(content))
+                pop()
+            }
+            MessengerPlatform.WHATSAPP -> {
+                val (content, style) = when {
+                    m.groups[1] != null -> m.groupValues[1] to SpanStyle(fontFamily = FontFamily.Monospace, background = codeBg)
+                    m.groups[2] != null -> m.groupValues[2] to SpanStyle(fontWeight = FontWeight.Bold)
+                    m.groups[3] != null -> m.groupValues[3] to SpanStyle(fontStyle = FontStyle.Italic)
+                    else -> m.groupValues[4] to SpanStyle(textDecoration = TextDecoration.LineThrough)
+                }
+                pushStyle(style)
+                append(content)
+                pop()
+            }
+            MessengerPlatform.MAX -> {
+                val (content, style) = when {
+                    m.groups[1] != null -> m.groupValues[1] to SpanStyle(fontFamily = FontFamily.Monospace, background = codeBg)
+                    m.groups[2] != null -> m.groupValues[2] to SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)
+                    m.groups[3] != null -> m.groupValues[3] to SpanStyle(fontWeight = FontWeight.Bold)
+                    m.groups[4] != null -> m.groupValues[4] to SpanStyle(textDecoration = TextDecoration.LineThrough)
+                    m.groups[5] != null -> m.groupValues[5] to SpanStyle(fontStyle = FontStyle.Italic)
+                    else -> m.groupValues[6] to SpanStyle(fontStyle = FontStyle.Italic)
+                }
+                pushStyle(style)
+                append(content)
+                pop()
+            }
+        }
+        cursor = m.range.last + 1
+    }
+    if (cursor < text.length) {
+        append(unescapeHtml(text.substring(cursor)))
     }
 }
 

@@ -44,8 +44,11 @@ object MarkdownConverter {
             stash("<pre>$code</pre>")
         }
 
-        // 2. Convert Markdown pipe tables into aligned monospace <pre> blocks
+        // 2. Convert Markdown pipe tables and TSV (tab-separated) tables into aligned monospace <pre> blocks
         result = replaceMarkdownTables(result) { aligned ->
+            stash("<pre>${escapeHtml(aligned)}</pre>")
+        }
+        result = replaceTsvTables(result) { aligned ->
             stash("<pre>${escapeHtml(aligned)}</pre>")
         }
 
@@ -99,8 +102,11 @@ object MarkdownConverter {
             stash("```\n$code\n```")
         }
 
-        // 2. Convert Markdown pipe tables into aligned monospace ``` blocks
+        // 2. Convert Markdown pipe tables and TSV tables into aligned monospace ``` blocks
         result = replaceMarkdownTables(result) { aligned ->
+            stash("```\n$aligned\n```")
+        }
+        result = replaceTsvTables(result) { aligned ->
             stash("```\n$aligned\n```")
         }
 
@@ -148,6 +154,9 @@ object MarkdownConverter {
         result = replaceMarkdownTables(result) { aligned ->
             stash("```\n$aligned\n```")
         }
+        result = replaceTsvTables(result) { aligned ->
+            stash("```\n$aligned\n```")
+        }
 
         result = headingRegex.replace(result) { m -> "**${m.groupValues[1].trim()}**" }
 
@@ -175,6 +184,72 @@ object MarkdownConverter {
                     i++
                 }
                 out.add(renderAligned(formatAlignedTable(rows)))
+            } else {
+                out.add(lines[i])
+                i++
+            }
+        }
+        return out.joinToString("\n")
+    }
+
+    /**
+     * Detects tab-separated tables (2+ consecutive lines containing '\t', e.g. plain-text
+     * copies of tables from ChatGPT, Gemini, or spreadsheets) and formats them as aligned tables.
+     */
+    private fun replaceTsvTables(text: String, renderAligned: (String) -> String): String {
+        val lines = text.split("\n")
+        val out = mutableListOf<String>()
+        var i = 0
+        while (i < lines.size) {
+            if (lines[i].contains('\t')) {
+                val start = i
+                while (i < lines.size && lines[i].contains('\t')) {
+                    i++
+                }
+                if (i - start >= 2) {
+                    val rows = (start until i).map { idx ->
+                        lines[idx].split('\t').map { stripCellMarkdown(it.trim()) }
+                    }
+                    out.add(renderAligned(formatAlignedTable(rows)))
+                } else {
+                    out.add(lines[start])
+                }
+            } else {
+                out.add(lines[i])
+                i++
+            }
+        }
+        return out.joinToString("\n")
+    }
+
+    /**
+     * Converts any tab-separated table blocks in plain clipboard text into Markdown pipe tables
+     * so they are immediately readable and editable as tables in the composer.
+     */
+    fun normalizePastedPlainText(plain: String): String {
+        val lines = plain.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        val out = mutableListOf<String>()
+        var i = 0
+        while (i < lines.size) {
+            if (lines[i].contains('\t')) {
+                val start = i
+                while (i < lines.size && lines[i].contains('\t')) {
+                    i++
+                }
+                if (i - start >= 2) {
+                    val rows = (start until i).map { idx ->
+                        lines[idx].split('\t').map { it.trim().replace("|", "\\|") }
+                    }
+                    val colCount = rows.maxOf { it.size }
+                    val norm = rows.map { r -> if (r.size < colCount) r + List(colCount - r.size) { "" } else r }
+                    out.add("| " + norm[0].joinToString(" | ") + " |")
+                    out.add("| " + List(colCount) { "---" }.joinToString(" | ") + " |")
+                    for (r in 1 until norm.size) {
+                        out.add("| " + norm[r].joinToString(" | ") + " |")
+                    }
+                } else {
+                    out.add(lines[start])
+                }
             } else {
                 out.add(lines[i])
                 i++

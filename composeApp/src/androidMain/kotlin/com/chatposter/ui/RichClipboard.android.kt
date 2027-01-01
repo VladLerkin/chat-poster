@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import com.chatposter.domain.HtmlToMarkdown
+import com.chatposter.domain.MarkdownConverter
 
 @Composable
 actual fun rememberRichClipboardReader(): () -> String? {
@@ -21,7 +22,7 @@ actual fun rememberRichClipboardReader(): () -> String? {
                     val md = HtmlToMarkdown.convert(html!!)
                     if (md.isNotBlank()) return@runCatching md
                 }
-                item.coerceToText(context)?.toString()
+                item.coerceToText(context)?.toString()?.let { MarkdownConverter.normalizePastedPlainText(it) }
             }.getOrNull()
         }
     }

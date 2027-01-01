@@ -4,7 +4,12 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (January 2027)
 
-**v1.0.33** (2027-01-01) — Current release
+**v1.0.34** (2027-01-01) — Current release
+
+* **TSV Table Support & macOS Clipboard HTML Fix:** Added automatic detection and formatting of tab-separated (TSV) tables in `MarkdownConverter.kt` (both on paste via `normalizePastedPlainText` and during platform conversion for Telegram, WhatsApp, and MAX), and improved macOS/Desktop `text/html` clipboard flavor detection in `RichClipboard.desktop.kt` (`String`, `Reader`, and `InputStream` flavors).
+* **Rich Styled Platform Previews:** Upgraded the Telegram, WhatsApp, and MAX preview tabs in `ChatPosterApp.kt` (`PlatformFormattedPreview`) to render monospace table/code blocks in horizontally scrollable cards and apply inline formatting (**bold**, *italic*, ~~strikethrough~~, `code`, and links) via `AnnotatedString`.
+
+**v1.0.33** (2027-01-01)
 
 * **WhatsApp Video & Photo Thumbnails + Metadata:** Extracted JPEG thumbnails (≤320px), dimensions (rotation-aware), and video duration on Android (`MediaMetadataRetriever` / `BitmapFactory` in `AndroidGoBridge.kt`) and Desktop (`ffmpeg`/`ffprobe` with macOS `qlmanage`/`mdls` + `ImageIO` fallbacks in `DesktopGoBridge.kt`), and populated `JPEGThumbnail`, `Width`, `Height`, and `Seconds` on `waE2E.VideoMessage` and `waE2E.ImageMessage` (`messenger-core/internal/whatsapp/client.go`) so WhatsApp displays instant video previews instead of black boxes.
 * **Rich Clipboard Paste (HTML → Markdown) & Cross-Messenger Table Formatting:** Added `HtmlToMarkdown` and `RichClipboard` (`Android` `ClipboardManager.htmlText`, `Desktop` `text/html` flavor + automatic `Cmd+V`/`Ctrl+V` interception and a `📋 Paste` / `📋 Вставить` toolbar chip) so answers copied from Gemini, ChatGPT, or web pages retain bold, italic, links, headings, lists, code blocks, and tables. Upgraded `MarkdownConverter` to render Markdown pipe tables as column-aligned monospace blocks (`<pre>` in Telegram, ```` ``` ```` in WhatsApp and MAX), convert headings to bold, and protect URLs and code blocks from underscore mangling (`RichFormattingTest.kt`).
