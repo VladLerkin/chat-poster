@@ -138,11 +138,33 @@ class AndroidGoBridge(
             pb.environment()["CHAT_POSTER_DNS_SERVERS"] = "8.8.8.8:53,1.1.1.1:53,77.88.8.8:53"
 
             val proc = pb.start()
+            // Drain stderr on a daemon thread so Go logs never fill the OS pipe buffer and deadlock.
+            Thread({
+                runCatching {
+                    proc.errorStream.bufferedReader(Charsets.UTF_8).use { errReader ->
+                        while (errReader.readLine() != null) {
+                            // discard stderr
+                        }
+                    }
+                }
+            }, "go-bridge-stderr").apply {
+                isDaemon = true
+                start()
+            }
 
             process = proc
             writer = BufferedWriter(OutputStreamWriter(proc.outputStream, Charsets.UTF_8))
             reader = BufferedReader(InputStreamReader(proc.inputStream, Charsets.UTF_8))
         }
+    }
+
+    private fun resetProcess() {
+        runCatching { writer?.close() }
+        runCatching { reader?.close() }
+        runCatching { process?.destroy() }
+        writer = null
+        reader = null
+        process = null
     }
 
     private fun exportAndroidCaBundle(): File? = runCatching {
@@ -189,9 +211,7 @@ class AndroidGoBridge(
                     w.newLine()
                     w.flush()
 
-                    val line = r.readLine()
-                        ?: error("Go-движок закрыл соединение")
-                    val resp = json.decodeFromString(AndroidBridgeResponse.serializer(), line)
+                    val resp = readMatchingResponse(r, req.id)
                     if (!resp.ok || resp.data == null) {
                         error(resp.error ?: "Неизвестная ошибка Go-движка")
                     }
@@ -199,6 +219,28 @@ class AndroidGoBridge(
                 }
             }
         }
+
+    private fun readMatchingResponse(r: BufferedReader, expectedId: String): AndroidBridgeResponse {
+        while (true) {
+            val line = try {
+                r.readLine()
+            } catch (e: Exception) {
+                resetProcess()
+                throw e
+            } ?: run {
+                resetProcess()
+                error("Go-движок закрыл соединение")
+            }
+            if (line.isBlank()) continue
+            val parsed = runCatching {
+                json.decodeFromString(AndroidBridgeResponse.serializer(), line)
+            }.getOrNull() ?: continue
+            if (parsed.id == expectedId || (parsed.id.isEmpty() && !parsed.ok)) {
+                return parsed
+            }
+            // Stale response from an earlier request — discard and keep reading
+        }
+    }
 
     override suspend fun getStatus(): Result<EngineStatus> = call("status")
 

@@ -135,10 +135,33 @@ class DesktopGoBridge(
                 .redirectErrorStream(false)
                 .start()
 
+            // Drain stderr on a daemon thread so Go logs never fill the OS pipe buffer and deadlock.
+            Thread({
+                runCatching {
+                    proc.errorStream.bufferedReader(Charsets.UTF_8).use { errReader ->
+                        while (errReader.readLine() != null) {
+                            // discard stderr
+                        }
+                    }
+                }
+            }, "go-bridge-stderr").apply {
+                isDaemon = true
+                start()
+            }
+
             process = proc
             writer = BufferedWriter(OutputStreamWriter(proc.outputStream, Charsets.UTF_8))
             reader = BufferedReader(InputStreamReader(proc.inputStream, Charsets.UTF_8))
         }
+    }
+
+    private fun resetProcess() {
+        runCatching { writer?.close() }
+        runCatching { reader?.close() }
+        runCatching { process?.destroy() }
+        writer = null
+        reader = null
+        process = null
     }
 
     private suspend inline fun <reified T> call(method: String, payload: JsonElement? = null): Result<T> =
@@ -159,9 +182,7 @@ class DesktopGoBridge(
                     w.newLine()
                     w.flush()
 
-                    val line = r.readLine()
-                        ?: error("Go-движок закрыл соединение")
-                    val resp = json.decodeFromString(BridgeResponse.serializer(), line)
+                    val resp = readMatchingResponse(r, req.id)
                     if (!resp.ok || resp.data == null) {
                         error(resp.error ?: "Неизвестная ошибка Go-движка")
                     }
@@ -169,6 +190,28 @@ class DesktopGoBridge(
                 }
             }
         }
+
+    private fun readMatchingResponse(r: BufferedReader, expectedId: String): BridgeResponse {
+        while (true) {
+            val line = try {
+                r.readLine()
+            } catch (e: Exception) {
+                resetProcess()
+                throw e
+            } ?: run {
+                resetProcess()
+                error("Go-движок закрыл соединение")
+            }
+            if (line.isBlank()) continue
+            val parsed = runCatching {
+                json.decodeFromString(BridgeResponse.serializer(), line)
+            }.getOrNull() ?: continue
+            if (parsed.id == expectedId || (parsed.id.isEmpty() && !parsed.ok)) {
+                return parsed
+            }
+            // Stale response from an earlier request — discard and keep reading
+        }
+    }
 
     override suspend fun getStatus(): Result<EngineStatus> = call("status")
 

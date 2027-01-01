@@ -68,6 +68,11 @@ func configureDNSFallback() {
 }
 
 func main() {
+	// Keep the real stdout exclusively for JSON-RPC responses and redirect os.Stdout
+	// to os.Stderr so third-party libraries can never inject stray lines into the pipe.
+	protoOut := os.Stdout
+	os.Stdout = os.Stderr
+
 	configureDNSFallback()
 
 	dataDir := flag.String("data-dir", "./sessions", "directory for local messenger sessions")
@@ -80,7 +85,7 @@ func main() {
 	buf := make([]byte, 0, 64*1024)
 	scanner.Buffer(buf, 16*1024*1024)
 
-	writer := bufio.NewWriter(os.Stdout)
+	writer := bufio.NewWriter(protoOut)
 	for scanner.Scan() {
 		line := scanner.Bytes()
 		if len(line) == 0 {

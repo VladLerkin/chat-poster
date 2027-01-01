@@ -2,9 +2,15 @@
 
 This document tracks the release history of **Chat Poster**, highlighting new features, protocol updates, UI improvements, and CI/CD changes.
 
+## 1.0.x Versions (January 2027)
+
+**v1.0.29** (2027-01-01) — Current release
+
+* **Go Bridge JSON-RPC Reliability Fix (Android & Desktop):** Fixed a stdin/stdout pipe desynchronization bug that could cause `ConnectionTestResult` (and other RPC calls) to fail with missing-field deserialization errors (`Fields [platform, ok] are required...`). Reserved raw `os.Stdout` exclusively for JSON-RPC responses in `messenger-core/cmd/desktop-bridge/main.go` (redirecting `os.Stdout` to `os.Stderr` for third-party libraries), added request-ID matching (`resp.id == req.id`) with stale/stray line skipping, added background `stderr` draining, and reset the bridge process on EOF/I/O errors in `AndroidGoBridge.kt` and `DesktopGoBridge.kt`.
+
 ## 1.0.x Versions (December 2026)
 
-**v1.0.28** (2026-12-20) — Current release
+**v1.0.28** (2026-12-20)
 
 * **UI Cleanup (Connections Tab):** Removed the redundant **App language** / **«Язык интерфейса»** selector row from the **Connections** tab (`ChatPosterApp.kt`, `AppStrings.kt`), keeping the global **RU / EN** language toggle chip in the top app bar accessible from every screen.
 
