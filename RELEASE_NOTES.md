@@ -4,7 +4,11 @@ This document tracks the release history of **Chat Poster**, highlighting new fe
 
 ## 1.0.x Versions (January 2027)
 
-**v1.0.35** (2027-01-02) — Current release
+**v1.0.36** (2027-01-02) — Current release
+
+* **CI & Release Reliability:** Switched GitHub Actions macOS build runners from `macos-15` to `macos-26` in `.github/workflows/ci.yml` and `.github/workflows/release.yml` to avoid `macos-15` hosted runner pool capacity timeouts. Includes the adaptive wide-table rendering from `v1.0.35`.
+
+**v1.0.35** (2027-01-02)
 
 * **Adaptive Wide-Table Rendering (Telegram, WhatsApp, MAX):** Updated `MarkdownConverter.kt` so wide tables (> 36 characters) that would otherwise wrap and break inside messenger `<pre>` / ```` ``` ```` blocks are automatically rendered as clean per-row cards (bold row title + `• Column: Value` bullets), while narrow tables (≤ 36 characters) remain aligned monospace tables. Also normalized leading `* ` Markdown list bullets to `• ` across all three platforms (`RichFormattingTest.kt`).
 
